@@ -5,6 +5,7 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import { addDays, parseISO } from "date-fns";
+import { readsFrom } from "@/lib/date";
 import { format } from "@/lib/dates";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -36,7 +37,7 @@ export const healthSamplesQuery = (days = 30) =>
         await supabase
           .from("health_samples")
           .select("*")
-          .gte("start_at", addDays(new Date(), -days).toISOString())
+          .gte("start_at", readsFrom(days))
           .order("start_at", { ascending: false })
           .limit(10000),
       ) as HealthSample[],
