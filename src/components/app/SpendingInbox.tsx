@@ -46,11 +46,11 @@ function readAccount(): string | null {
 export function useSpendingInbox() {
   const queryClient = useQueryClient();
   const accounts = useQuery({ ...accountsQuery(), enabled: spendingInbox.available() });
-  const { currency: prefCurrency } = usePreferences();
+  const { currency: prefCurrency, isLoading } = usePreferences();
   const currency = prefCurrency ?? null;
 
   useEffect(() => {
-    if (!spendingInbox.available() || !accounts.data) return;
+    if (!spendingInbox.available() || !accounts.data || isLoading) return;
     const flush = async () => {
       const account = bankAccount(accounts.data ?? [], readAccount());
       if (!account) return;
@@ -83,14 +83,14 @@ export function useSpendingInbox() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [accounts.data, currency, queryClient]);
+  }, [accounts.data, currency, isLoading, queryClient]);
 }
 
 /** Money page: spending picked up but not answered yet. */
 export function SpendingReview() {
   const queryClient = useQueryClient();
   const accounts = useQuery(accountsQuery());
-  const { fmtMoney, currency } = usePreferences();
+  const { fmtMoney, currency, isLoading } = usePreferences();
   const [items, setItems] = useState<PendingSpend[]>([]);
   const refresh = useCallback(() => setItems(spendingInbox.pending()), []);
 
@@ -106,7 +106,7 @@ export function SpendingReview() {
     };
   }, [refresh]);
 
-  if (!items.length) return null;
+  if (!items.length || isLoading || accounts.isLoading) return null;
   const destination = bankAccount(accounts.data ?? [], readAccount());
 
   async function answer(spend: PendingSpend, yes: boolean) {
