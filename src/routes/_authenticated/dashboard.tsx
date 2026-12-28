@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { useXp } from "@/hooks/useXp";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { MoneyBreakdownDialog, useAvailableBeforePayday } from "@/components/app/MoneyBreakdown";
@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CheckIn } from "@/components/app/CheckIn";
 import { OnThisDay, ReflectionNudge } from "@/components/app/OnThisDay";
+import { Comeback } from "@/components/app/Comeback";
 import { CloseTheDayPrompt } from "@/components/app/CloseTheDay";
 import { DaySummary } from "@/components/app/DaySummary";
 import { RelationshipsToday } from "@/components/app/relationships/RelationshipsToday";
@@ -50,6 +51,17 @@ import { useHolidays } from "@/components/app/Holidays";
 import { TaskTimerButton } from "@/components/app/Timer";
 import { PrayerTiles } from "@/components/app/PrayerLog";
 import { StuckCard, StuckHelperDialog } from "@/components/app/StuckHelper";
+import {
+  MIN_OLDER,
+  backSince,
+  closeComeback,
+  comebackClosed,
+  lastActiveDay,
+  olderTasks,
+  readVisits,
+  rememberBack,
+  smallSteps,
+} from "@/data/comeback";
 import { isSnoozed, snoozeForToday, stuckTasks } from "@/data/stuck";
 
 import { SemanticBadge } from "@/components/app/SemanticBadge";
@@ -800,6 +812,34 @@ function DashboardPage() {
     { label: "food entries", value: todayFoodLogs.length },
   ].filter((item) => item.value > 0);
 
+  // After days away, Today starts with one small thing instead of the pile.
+  const [, setClosed] = useState(false);
+  const older = olderTasks(allTasks, today);
+  const back =
+    loading || !isEnabled("do")
+      ? null
+      : backSince(
+          readVisits(),
+          lastActiveDay(
+            [
+              ...allTasks,
+              ...(transactions.data ?? []),
+              ...(prayerLogs.data ?? []),
+              ...(foodLogs.data ?? []),
+            ],
+            today,
+          ),
+          today,
+        );
+  // Finishing one doesn't bring the whole page back halfway through.
+  const comingBack =
+    back != null && older.length + completedTasksToday >= MIN_OLDER && !comebackClosed(back)
+      ? back
+      : null;
+  useEffect(() => {
+    if (comingBack) rememberBack(comingBack, today);
+  }, [comingBack, today]);
+
   const displayName = profile.data?.display_name?.trim();
   const firstName = displayName?.split(/\s+/)[0];
 
@@ -1196,9 +1236,9 @@ function DashboardPage() {
                 {firstName ? `, ${firstName}` : ""}
               </h1>
             </div>
-            {loading ? null : <TodayRing segments={ringSegments} />}
+            {loading || comingBack ? null : <TodayRing segments={ringSegments} />}
           </div>
-          {loading ? null : <TodayRingLegend segments={ringSegments} />}
+          {loading || comingBack ? null : <TodayRingLegend segments={ringSegments} />}
         </header>
 
         {loading ? (
@@ -1210,7 +1250,27 @@ function DashboardPage() {
           // the left, the snapshot and today's figures on the right.
           <main className="flex min-w-0 flex-col gap-6 sm:gap-10 xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-10">
             {/* Zone 1 — the one thing to do. */}
-            {isEnabled("do") ? (
+            {comingBack ? (
+              <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+                <Comeback
+                  steps={smallSteps(allTasks, today)}
+                  older={older}
+                  dueToday={
+                    topLevelTasks(allTasks).filter(
+                      (task) => isOpen(task) && task.due_date === today,
+                    ).length
+                  }
+                  doneToday={completedTasksToday}
+                  finishing={finish.isPending}
+                  onDone={(id) => finish.mutate(id)}
+                  onHard={setShrinkTask}
+                  onClose={() => {
+                    closeComeback(comingBack);
+                    setClosed(true);
+                  }}
+                />
+              </div>
+            ) : isEnabled("do") ? (
               <section className="min-w-0 xl:col-start-1 xl:row-start-1">
                 <Card className="system-card min-w-0 border-primary/30">
                   <CardHeader>
@@ -1314,7 +1374,7 @@ function DashboardPage() {
               <TodayLog tiles={logTiles} />
 
               {/* From the evening: a way into closing the day. */}
-              <CloseTheDayPrompt className="mt-6 min-w-0" />
+              {comingBack ? null : <CloseTheDayPrompt className="mt-6 min-w-0" />}
 
               {/* People: a birthday soon, or a check-in whose rhythm came round. */}
               <RelationshipsToday className="mt-8 min-w-0" />

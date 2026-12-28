@@ -20,6 +20,7 @@ import { UserAvatar, useDisplayName } from "@/components/app/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useAuth, useSignOut } from "@/hooks/useAuth";
 import { useTheme } from "@/hooks/useTheme";
+import { useVisits } from "@/hooks/useVisits";
 import { t } from "@/lib/i18n";
 
 function Brand() {
@@ -41,6 +42,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   useReminderSync();
   useSpendingInbox();
   useTodayWidgetSync();
+  useVisits();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   useEffect(() => trackScreen(pathname), [pathname]);
   const [searchOpen, setSearchOpen] = useState(false);
