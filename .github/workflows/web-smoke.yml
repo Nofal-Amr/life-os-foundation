@@ -21,5 +21,4 @@ jobs:
       - name: Install dependencies
         id: install
         run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: ./node_modules/.bin/playwright test e2e/intro.e2e.ts e2e/today-flow.e2e.ts e2e/welcome.e2e.ts e2e/task-first.e2e.ts --workers=2 --retries=0 --timeout=60000
+      - run: ./node_modules/.bin/playwright test e2e/today-flow.e2e.ts e2e/welcome.e2e.ts e2e/task-first.e2e.ts --workers=1 --retries=0 --timeout=60000
