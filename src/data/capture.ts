@@ -519,7 +519,49 @@ function splitClause(tokens: Token[], today: Date): Token[][] {
 
 /* ------------------------------ one item ------------------------------ */
 
+const COUNT =
+  /^(جرام|غرام|جم|كيلوجرام|مل|لتر|لترات|بيضات|بيضه|صفحه|صفحات|مجموعات|مجموعه|عدات|عده|خطوات|خطوه|g|grams?|ml|liters?|litres?|eggs?|pages?|sets?|reps?|push-?ups?|steps?)$/;
+
+const UNITS: Record<string, string> = {
+  جنيه: "EGP",
+  جنيهات: "EGP",
+  egp: "EGP",
+  دولار: "USD",
+  دولارات: "USD",
+  usd: "USD",
+  $: "USD",
+  يورو: "EUR",
+  eur: "EUR",
+  "€": "EUR",
+  gbp: "GBP",
+  "£": "GBP",
+  sar: "SAR",
+  aed: "AED",
+  kwd: "KWD",
+  qar: "QAR",
+  ريال: "?",
+  درهم: "?",
+  دينار: "?",
+};
+
+/** Never silently label an explicitly different currency with the display unit. */
+export function currencyConflict(
+  note: string,
+  account: string | null | undefined,
+  display: string | null | undefined,
+) {
+  const unit = (account || display)?.toUpperCase();
+  if (!unit || unit !== display?.toUpperCase()) return true;
+  return norm(note)
+    .split(/\s+/)
+    .some((word) => Object.hasOwn(UNITS, word) && UNITS[word] !== unit);
+}
+
 function readMoney(text: string): Capture | null {
+  const explicit = /^(?:صرفت|دفعت)\s+(?=\d)/.test(text);
+  if (explicit) text = text.replace(/^\S+\s+/, "");
+  const parts = norm(text).split(/\s+/);
+  if (COUNT.test(parts[1] ?? "") || COUNT.test(parts.at(-2) ?? "")) return null;
   // "+500 bonus" / "bonus +500": money in.
   const plusFirst = new RegExp(`^\\+\\s?${NUMBER}(?:\\s+(.+))?$`).exec(text);
   const plusLast = new RegExp(`^(.+?)\\s+\\+\\s?${NUMBER}$`).exec(text);
@@ -656,7 +698,10 @@ function readItem(
 
 /* ------------------------------ the parser ------------------------------ */
 
-const clean = (input: string) => plainDigits(input).trim();
+const clean = (input: string) =>
+  plainDigits(input)
+    .replace(/(\d)(و(?:نص|نصف|ربع|تلت|ثلث))(?=\s|$)/g, "$1 $2")
+    .trim();
 
 /** The words, with "after iftar" read as after sunset while Ramadan is on. */
 function readTokens(text: string, now: Date): Token[] {
@@ -681,16 +726,22 @@ export function parseCaptures(
   const items: Capture[] = [];
   let inherited: Date | null = null;
   for (const clause of clauses) {
+    let clauseDay: Date | null = inherited;
     for (const part of splitClause(readTokens(clause, now), now)) {
       let tokens = part;
       while (tokens.length > 1 && (FILLER.test(tokens[0]!.n) || THEN.has(tokens[0]!.n)))
         tokens = tokens.slice(1);
       if (items.length) tokens = dropAnd(tokens);
       if (!tokens.length || (tokens.length === 1 && FILLER.test(tokens[0]!.n))) continue;
-      const { capture, leadingDay } = readItem(tokens, now, inherited, prayers);
+      const { capture, leadingDay } = readItem(tokens, now, clauseDay, prayers);
       if (!capture) continue;
       // "بكرة مذاكرة الساعة 5، جيم الساعة 7": the opening day covers what follows.
-      if (leadingDay) inherited = leadingDay;
+      if (leadingDay) inherited = clauseDay = leadingDay;
+      else if (capture.kind === "task" && capture.time && capture.due) {
+        // A day spoken mid-sentence carries only to linked times in that clause.
+        const namedDay = takeDay(tokens, now).day;
+        if (namedDay) clauseDay = namedDay.date;
+      }
       items.push(capture);
     }
   }
