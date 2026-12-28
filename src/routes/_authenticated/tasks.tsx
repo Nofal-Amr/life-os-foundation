@@ -4,6 +4,7 @@ import { ListChecks } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { DuplicateTasks } from "@/components/app/DuplicateTasks";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DatePicker } from "@/components/app/DatePicker";
 import { EntityIcon } from "@/components/app/EntityIdentity";
@@ -15,6 +16,8 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/app/States";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { withSteps } from "@/data/duplicates";
+import { deleteRows } from "@/data/planImport";
 import {
   Select,
   SelectContent,
@@ -146,6 +149,9 @@ function TasksPage() {
   const [editing, setEditing] = useState<Task | null>(null);
   const [form, setForm] = useState<TaskInput>(emptyForm);
   const [toDelete, setToDelete] = useState<Task | null>(null);
+  /** Picking several tasks: the ticked ids, or null when not picking. */
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [confirmPicked, setConfirmPicked] = useState(false);
   const [shrinkTask, setShrinkTask] = useState<Task | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [evidenceTask, setEvidenceTask] = useState<Task | null>(null);
@@ -342,6 +348,27 @@ function TasksPage() {
     onError,
   });
 
+  const removePicked = useMutation({
+    mutationFn: async (ids: string[]) => {
+      await deleteRows("tasks", withSteps(ids, tasks.data ?? []));
+      return ids.length;
+    },
+    onSuccess: (count) => {
+      setPicked(null);
+      toast.success(`${t("Tasks deleted")}: ${count}`);
+    },
+    onSettled: () => void invalidate(),
+    onError,
+  });
+
+  function togglePicked(id: string) {
+    setPicked((now) => {
+      const next = new Set(now ?? []);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
   function openCreate() {
     setEditing(null);
     setForm(emptyForm);
@@ -386,6 +413,8 @@ function TasksPage() {
     stuckTasks(allTasks, todayISO()).map((item) => [item.task.id, item.days]),
   );
   const visible = filterTasks(topLevelTasks(allTasks), filter);
+  // Only what this filter shows can be picked, so nothing hidden is deleted.
+  const pickedIds = picked ? visible.filter((task) => picked.has(task.id)).map((x) => x.id) : [];
   const weekly = tasksCompletedPerWeek(allTasks);
   const weeklyTotal = weekly.reduce((sum, week) => sum + week.total, 0);
   const projectName = (id: string | null) => (projects.data ?? []).find((p) => p.id === id)?.name;
@@ -419,6 +448,8 @@ function TasksPage() {
         </GlanceSection>
       )}
 
+      <DuplicateTasks />
+
       <Tabs value={filter} onValueChange={(v) => setFilter(v as TaskFilter)} className="mb-6">
         <TabsList className="flex-wrap">
           {FILTERS.map((f) => (
@@ -428,6 +459,50 @@ function TasksPage() {
           ))}
         </TabsList>
       </Tabs>
+
+      {picked ? (
+        <div className="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2">
+          <span className="px-2 text-sm" aria-live="polite">
+            {t("Selected")}: {pickedIds.length}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              setPicked(
+                pickedIds.length === visible.length
+                  ? new Set()
+                  : new Set(visible.map((task) => task.id)),
+              )
+            }
+          >
+            {pickedIds.length === visible.length && visible.length
+              ? t("Select none")
+              : t("Select all")}
+          </Button>
+          <span className="ms-auto flex gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setPicked(null)}>
+              {t("Cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={!pickedIds.length || removePicked.isPending}
+              onClick={() => setConfirmPicked(true)}
+            >
+              {t("Delete")}
+            </Button>
+          </span>
+        </div>
+      ) : visible.length > 1 ? (
+        <div className="mb-1 flex justify-end">
+          <Button type="button" size="sm" variant="ghost" onClick={() => setPicked(new Set())}>
+            {t("Select tasks")}
+          </Button>
+        </div>
+      ) : null}
 
       {tasks.isLoading ? (
         <LoadingState />
@@ -459,15 +534,27 @@ function TasksPage() {
                 title={
                   <span className={`min-w-0 ${completed ? "line-through" : ""}`}>{task.title}</span>
                 }
-                openLabel={`Open ${task.title}`}
-                onOpen={() => openEdit(task)}
+                openLabel={picked ? `Select ${task.title}` : `Open ${task.title}`}
+                onOpen={() => (picked ? togglePicked(task.id) : openEdit(task))}
                 leading={
-                  <RowCheck
-                    done={completed}
-                    disabled={toggle.isPending}
-                    label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
-                    onToggle={() => toggle.mutate({ task, completed })}
-                  />
+                  picked ? (
+                    <label className="grid size-11 cursor-pointer place-items-center">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        aria-label={`Select ${task.title}`}
+                        checked={picked.has(task.id)}
+                        onChange={() => togglePicked(task.id)}
+                      />
+                    </label>
+                  ) : (
+                    <RowCheck
+                      done={completed}
+                      disabled={toggle.isPending}
+                      label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                      onToggle={() => toggle.mutate({ task, completed })}
+                    />
+                  )
                 }
                 trailing={timing ? <TaskTimerButton task={task} /> : undefined}
                 meta={
@@ -1047,6 +1134,14 @@ function TasksPage() {
         onOpenChange={(open) => !open && setToDelete(null)}
         title="Delete this task?"
         onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+      />
+
+      <ConfirmDialog
+        open={confirmPicked}
+        onOpenChange={setConfirmPicked}
+        title={`${t("Delete the selected tasks?")} (${pickedIds.length})`}
+        description={t("Their steps go too. This can't be undone.")}
+        onConfirm={() => removePicked.mutate(pickedIds)}
       />
 
       <StuckHelperDialog

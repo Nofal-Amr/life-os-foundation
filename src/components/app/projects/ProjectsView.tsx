@@ -38,7 +38,9 @@ import {
   type Project,
   type ProjectInput,
 } from "@/data/projects";
-import { tasksQuery } from "@/data/tasks";
+import { withSteps } from "@/data/duplicates";
+import { deleteRows } from "@/data/planImport";
+import { taskKeys, tasksQuery } from "@/data/tasks";
 import { goalsQuery } from "@/data/goals";
 import { projectGoals, projectProgress } from "@/data/links";
 import { CountBar, GoalChips } from "@/components/app/LinkedProgress";
@@ -77,6 +79,7 @@ export function ProjectsView({ space }: { space: CalendarSpace }) {
   const [editing, setEditing] = useState<Project | null>(null);
   const [form, setForm] = useState<ProjectInput>(emptyForm);
   const [toDelete, setToDelete] = useState<Project | null>(null);
+  const [tasksToo, setTasksToo] = useState(false);
   const [plansOpen, setPlansOpen] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [removeCover, setRemoveCover] = useState(false);
@@ -128,10 +131,20 @@ export function ProjectsView({ space }: { space: CalendarSpace }) {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => deleteProject(id),
+    // `inside` travels with the call: closing the dialog resets the tick.
+    mutationFn: async ({ id, inside: tasksInside }: { id: string; inside: boolean }) => {
+      if (tasksInside) {
+        const all = tasks.data ?? [];
+        const inside = all.filter((task) => task.project_id === id).map((task) => task.id);
+        await deleteRows("tasks", withSteps(inside, all));
+      }
+      await deleteProject(id);
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: taskKeys.all }),
     onSuccess: () => {
       invalidate();
       setToDelete(null);
+      setTasksToo(false);
       toast.success("Project deleted.");
     },
     onError,
@@ -431,7 +444,11 @@ export function ProjectsView({ space }: { space: CalendarSpace }) {
 
       <ConfirmDialog
         open={!!toDelete}
-        onOpenChange={(open) => !open && setToDelete(null)}
+        onOpenChange={(open) => {
+          if (open) return;
+          setToDelete(null);
+          setTasksToo(false);
+        }}
         title="Delete this project?"
         description={(() => {
           const linked = (tasks.data ?? []).filter(
@@ -441,7 +458,16 @@ export function ProjectsView({ space }: { space: CalendarSpace }) {
             ? `${linked} ${linked === 1 ? "task is" : "tasks are"} in this project. Those tasks stay, but they will no longer be linked to a project.`
             : "Its tasks will stay, but they'll no longer be linked to a project.";
         })()}
-        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+        option={
+          (tasks.data ?? []).some((task) => task.project_id === toDelete?.id)
+            ? {
+                label: t("Delete its tasks too"),
+                checked: tasksToo,
+                onChange: setTasksToo,
+              }
+            : undefined
+        }
+        onConfirm={() => toDelete && remove.mutate({ id: toDelete.id, inside: tasksToo })}
       />
     </>
   );

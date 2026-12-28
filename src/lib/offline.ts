@@ -694,8 +694,57 @@ async function queueWrite(
   return jsonResponse(single ? (result[0] ?? null) : result, method === "POST" ? 201 : 200);
 }
 
-async function handleWrite(request: Request, url: URL, table: string): Promise<Response> {
-  const bodyText = await request.clone().text();
+/** Tables of things people make, each with its own uuid `id`. */
+const OWN_ID_TABLES = new Set([
+  "tasks",
+  "projects",
+  "goals",
+  "habits",
+  "notes",
+  "events",
+  "transactions",
+  "reminders",
+]);
+
+/**
+ * The body with an id on every new row. When the server saves a row but its
+ * answer is lost on a weak connection, the change is queued and sent again:
+ * with the same id the server knows it already has it. Without one, the
+ * second send made a second copy.
+ */
+export function withClientIds(
+  method: string,
+  table: string,
+  params: URLSearchParams,
+  bodyText: string,
+): string {
+  if (method !== "POST" || !OWN_ID_TABLES.has(table) || params.has("on_conflict") || !bodyText)
+    return bodyText;
+  try {
+    const parsed = JSON.parse(bodyText) as Row | Row[];
+    const add = (row: Row): Row => ({ ...row, id: row["id"] ?? crypto.randomUUID() });
+    return JSON.stringify(Array.isArray(parsed) ? parsed.map(add) : add(parsed));
+  } catch {
+    return bodyText;
+  }
+}
+
+async function handleWrite(original: Request, url: URL, table: string): Promise<Response> {
+  const sentText = await original.clone().text();
+  const bodyText = withClientIds(original.method, table, url.searchParams, sentText);
+  let request = original;
+  if (bodyText !== sentText) {
+    // A list insert names its columns in the address; the id has to be one of them.
+    const columns = url.searchParams.get("columns");
+    if (columns && !columns.split(",").some((column) => column.replace(/"/g, "") === "id"))
+      url.searchParams.set("columns", `${columns},"id"`);
+    request = new Request(url.href, {
+      method: original.method,
+      headers: original.headers,
+      body: bodyText,
+      signal: original.signal,
+    });
+  }
   const user = userFromAuthorization(request.headers.get("authorization"));
   await becomeUser(user);
   // Keep order: once anything is queued, later writes queue behind it.

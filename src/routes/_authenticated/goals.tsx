@@ -33,7 +33,9 @@ import {
   type Goal,
   type GoalInput,
 } from "@/data/goals";
-import { tasksQuery } from "@/data/tasks";
+import { withSteps } from "@/data/duplicates";
+import { deleteRows } from "@/data/planImport";
+import { taskKeys, tasksQuery } from "@/data/tasks";
 import { workLeft } from "@/data/goalPlan";
 import { formatMinutes } from "@/data/time";
 import { projectsQuery } from "@/data/projects";
@@ -82,6 +84,7 @@ function GoalsPage() {
   const [editing, setEditing] = useState<Goal | null>(null);
   const [form, setForm] = useState<GoalInput>(emptyForm);
   const [toDelete, setToDelete] = useState<Goal | null>(null);
+  const [tasksToo, setTasksToo] = useState(false);
   const [planning, setPlanning] = useState<Goal | null>(null);
   /** Habits ticked in the form as counting toward this goal. */
   const [linkedHabits, setLinkedHabits] = useState<string[]>([]);
@@ -125,10 +128,20 @@ function GoalsPage() {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => deleteGoal(id),
+    // `inside` travels with the call: closing the dialog resets the tick.
+    mutationFn: async ({ id, inside: tasksInside }: { id: string; inside: boolean }) => {
+      if (tasksInside) {
+        const all = tasks.data ?? [];
+        const inside = all.filter((task) => task.goal_id === id).map((task) => task.id);
+        await deleteRows("tasks", withSteps(inside, all));
+      }
+      await deleteGoal(id);
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: taskKeys.all }),
     onSuccess: () => {
       invalidate();
       setToDelete(null);
+      setTasksToo(false);
       toast.success("Goal deleted.");
     },
     onError,
@@ -391,7 +404,11 @@ function GoalsPage() {
 
       <ConfirmDialog
         open={!!toDelete}
-        onOpenChange={(open) => !open && setToDelete(null)}
+        onOpenChange={(open) => {
+          if (open) return;
+          setToDelete(null);
+          setTasksToo(false);
+        }}
         title="Delete this goal?"
         description={(() => {
           const linked = (tasks.data ?? []).filter((task) => task.goal_id === toDelete?.id).length;
@@ -406,7 +423,16 @@ function GoalsPage() {
             ? `${parts.join(" and ")} linked to this goal will stay, but no longer be linked to a goal.`
             : "This cannot be undone.";
         })()}
-        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+        option={
+          (tasks.data ?? []).some((task) => task.goal_id === toDelete?.id)
+            ? {
+                label: t("Delete its tasks too"),
+                checked: tasksToo,
+                onChange: setTasksToo,
+              }
+            : undefined
+        }
+        onConfirm={() => toDelete && remove.mutate({ id: toDelete.id, inside: tasksToo })}
       />
     </>
   );
