@@ -27,6 +27,8 @@ export type ReminderSettings = {
   azkar: boolean;
   /** Minutes after Fajr / Asr. */
   azkarDelay: number;
+  /** In Ramadan: minutes before Fajr for the suhoor reminder; 0 is off. */
+  suhoor: number;
   /** "Drink some water" every waterEvery minutes between waterFrom and waterTo. */
   water: boolean;
   waterEvery: number;
@@ -43,6 +45,7 @@ export const DEFAULT_REMINDERS: ReminderSettings = {
   taskTime: "09:00",
   azkar: true,
   azkarDelay: 20,
+  suhoor: 0,
   water: false,
   waterEvery: 90,
   waterFrom: "09:00",

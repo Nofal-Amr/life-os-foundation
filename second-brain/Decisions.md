@@ -163,3 +163,11 @@ The owner put this before other features: when you've been away, one small step 
 
 ## Prayers as the clock for what you say (2026-12-28)
 Chosen by the owner after a branding, a marketing and a design view on the flood of planners: build "after Asr" before anything else. A prayer gives a time; it is never a score. "After" and "before" mean 20 minutes unless said (Claude's choice, easy to change: `NEAR_PRAYER_MINUTES` in `src/data/capture.ts`).
+
+## Ramadan mode (2026-12-28)
+Asked for by the owner: a Ramadan tab inside Spirit with suhoor, tahajjud and the Quran, and food planning with ingredients, cost and meal times. The rest is Claude's choice and easy to change:
+
+- The tab comes and goes by itself: two months before the first day until two weeks after Eid. While Ramadan is on, Today shows one line (the day, and suhoor or iftar next).
+- Fasting, taraweeh, tahajjud and Quran are ordinary habits, made the first time each is ticked (`description` marks them), so there is no database change. A habit you already have under the same name is used instead. After the month the tab offers to rest the ones it made.
+- Dates are Umm al-Qura's, correctable by a day each way and to 29 or 30 days. The correction and the page in the Quran sit in `enabled_modules` as `ramadan:<hijri year>:…`.
+- An unticked day is just empty, never "missed". The Quran pace is plain arithmetic and says nothing once it passes two juz a day.

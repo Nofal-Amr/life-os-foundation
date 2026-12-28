@@ -49,6 +49,7 @@ import { RelationshipsToday } from "@/components/app/relationships/Relationships
 import { QuickAddTaskDialog } from "@/components/app/QuickAddTask";
 import { useHolidays } from "@/components/app/Holidays";
 import { TaskTimerButton } from "@/components/app/Timer";
+import { RamadanToday } from "@/components/app/Ramadan";
 import { PrayerTiles } from "@/components/app/PrayerLog";
 import { StuckCard, StuckHelperDialog } from "@/components/app/StuckHelper";
 import {
@@ -1239,6 +1240,7 @@ function DashboardPage() {
             {loading || comingBack ? null : <TodayRing segments={ringSegments} />}
           </div>
           {loading || comingBack ? null : <TodayRingLegend segments={ringSegments} />}
+          {!loading && isEnabled("spirit") ? <RamadanToday className="mt-4" /> : null}
         </header>
 
         {loading ? (
