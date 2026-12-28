@@ -19,7 +19,7 @@ export default defineConfig({
   // The dev server compiles each page on first visit, which can take a few seconds.
   expect: { timeout: 15_000 },
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: "http://127.0.0.1:5173",
     channel: "chrome",
     trace: "on-first-retry",
   },
@@ -28,9 +28,9 @@ export default defineConfig({
     { name: "phone", use: { ...devices["Pixel 7"], channel: "chrome" } },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:5173",
+    command: "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+    url: "http://127.0.0.1:5173",
     reuseExistingServer: true,
-    timeout: 120_000,
+    stdout: "pipe", timeout: 45_000,
   },
 });
