@@ -10,6 +10,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -21,6 +22,10 @@ import javax.net.ssl.SSLSocketFactory;
  * A small WebSocket client for Supabase Realtime (Phoenix protocol), enough
  * to join one broadcast channel and hear its messages. Reconnects on its own
  * with a growing pause, and straight away when kicked (network came back).
+ *
+ * It says "connected" only once the relay has accepted the channel, and every
+ * heartbeat must be answered: a phone that slept or changed networks can keep a
+ * socket that looks open but carries nothing (see LinkRules).
  */
 final class RealtimeSocket {
     interface Listener {
@@ -45,8 +50,17 @@ final class RealtimeSocket {
     private final SecureRandom random = new SecureRandom();
     private volatile boolean running;
     private volatile Socket socket;
-    private Thread thread;
+    private volatile Thread thread;
     private int ref = 0;
+    private String joinRef;
+    private boolean joined;
+    /** When the current attempt began, and when the relay last sent anything (nanoTime, in ms). */
+    private volatile long attemptAt;
+    private volatile long lastHeard;
+    private volatile boolean up;
+    /** Guards the heartbeat's waits: notified to probe now, and when something is heard. */
+    private final Object beatLock = new Object();
+    private boolean probe;
 
     RealtimeSocket(String url, String anonKey, String topic, String presenceKey, Listener listener) {
         this.host = url.replaceFirst("^https://", "").replaceAll("/.*$", "");
@@ -70,10 +84,31 @@ final class RealtimeSocket {
         if (thread != null) thread.interrupt();
     }
 
-    /** Drop the current connection so the loop reconnects now (e.g. network back). */
+    /** Drop the current connection so the loop reconnects now (e.g. another network took over). */
     void kick() {
         closeQuietly();
-        if (thread != null) thread.interrupt();
+        Thread current = thread;
+        if (current != null) current.interrupt();
+    }
+
+    /**
+     * Something changed that may matter (screen on, network back): a connection
+     * that's up has to answer a heartbeat now, and one that isn't is tried again
+     * now, unless it only just started.
+     */
+    void check() {
+        if (up) {
+            synchronized (beatLock) {
+                probe = true;
+                beatLock.notifyAll();
+            }
+        } else if (LinkRules.restartAttempt(now() - attemptAt)) {
+            kick();
+        }
+    }
+
+    private static long now() {
+        return System.nanoTime() / 1_000_000;
     }
 
     /**
@@ -96,41 +131,63 @@ final class RealtimeSocket {
     }
 
     private void loop() {
-        long pause = 2_000;
+        long pause = LinkRules.FIRST_PAUSE_MS;
         while (running) {
             Thread heartbeat = null;
+            long joinedAt = 0;
+            attemptAt = now();
+            joined = false;
             try {
-                SSLSocket ssl = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
-                ssl.setSoTimeout((int) (HEARTBEAT_MS * 3));
-                ssl.startHandshake();
+                // Kept from the start, so stop() and kick() can end a slow attempt too.
+                Socket plain = new Socket();
+                socket = plain;
+                if (!running) throw new IOException("stopped");
+                plain.connect(new InetSocketAddress(host, 443), LinkRules.CONNECT_MS);
+                SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
+                    .createSocket(plain, host, 443, true);
                 socket = ssl;
+                ssl.setSoTimeout(LinkRules.JOIN_MS);
+                ssl.startHandshake();
                 InputStream in = ssl.getInputStream();
                 OutputStream out = ssl.getOutputStream();
                 handshake(in, out);
+                DataInputStream data = new DataInputStream(in);
                 send(out, join());
+                long giveUp = now() + LinkRules.JOIN_MS;
+                while (running && !joined) {
+                    readFrame(data, out);
+                    if (!joined && now() > giveUp) throw new IOException("the relay didn't answer");
+                }
+                if (!running) break;
+                joinedAt = now();
+                ssl.setSoTimeout((int) (HEARTBEAT_MS * 3));
                 // Be seen on the channel, so the other phone knows this one is online.
                 send(out, track());
+                up = true;
                 listener.onConnected(true);
-                pause = 2_000;
-                heartbeat = startHeartbeat(out);
-                read(new DataInputStream(in), out);
+                heartbeat = startHeartbeat(ssl, out);
+                while (running) readFrame(data, out);
             } catch (Exception e) {
                 if (running) Log.i("LifeOS", "Life Connect reconnecting: " + e.getClass().getSimpleName());
             } finally {
+                up = false;
                 if (heartbeat != null) heartbeat.interrupt();
                 closeQuietly();
                 socket = null;
-                listener.onConnected(false);
+                message.reset();
+                // Stopped on purpose: whoever stopped it knows, and a newer connection may be up.
+                if (running) listener.onConnected(false);
             }
             if (!running) break;
+            if (joinedAt > 0) pause = LinkRules.nextPause(pause, now() - joinedAt);
             try {
                 Thread.sleep(pause);
             } catch (InterruptedException ignored) {
                 // Kicked: reconnect now.
-                pause = 2_000;
+                pause = LinkRules.FIRST_PAUSE_MS;
                 continue;
             }
-            pause = Math.min(pause * 2, 15_000);
+            if (joinedAt == 0) pause = LinkRules.nextPause(pause, 0);
         }
     }
 
@@ -159,19 +216,27 @@ final class RealtimeSocket {
     }
 
     private String join() throws Exception {
+        joinRef = nextRef();
         JSONObject config = new JSONObject()
             .put("broadcast", new JSONObject().put("self", false).put("ack", false))
-            .put("presence", new JSONObject().put("key", presenceKey))
+            .put("presence", new JSONObject().put("key", presenceKey).put("enabled", true))
             .put("private", false);
         return new JSONObject()
             .put("topic", "realtime:" + topic)
             .put("event", "phx_join")
             .put("payload", new JSONObject().put("config", config).put("access_token", anonKey))
-            .put("ref", String.valueOf(++ref))
+            .put("ref", joinRef)
             .toString();
     }
 
-    /** Presence carries only the role; everything else stays sealed in messages. */
+    private synchronized String nextRef() {
+        return String.valueOf(++ref);
+    }
+
+    /**
+     * Presence carries only the role and what this app understands (v 2: a find
+     * can name the phone it's for); everything else stays sealed in messages.
+     */
     private String track() throws Exception {
         return new JSONObject()
             .put("topic", "realtime:" + topic)
@@ -179,25 +244,44 @@ final class RealtimeSocket {
             .put("payload", new JSONObject()
                 .put("type", "presence")
                 .put("event", "track")
-                .put("payload", new JSONObject().put("r", presenceKey)))
-            .put("ref", String.valueOf(++ref))
+                .put("payload", new JSONObject().put("r", presenceKey).put("v", 2)))
+            .put("ref", nextRef())
             .toString();
     }
 
-    private Thread startHeartbeat(OutputStream out) {
+    /** Sends a heartbeat now and then (or when asked to probe) and closes a connection that doesn't answer. */
+    private Thread startHeartbeat(Socket mine, OutputStream out) {
         Thread beat = new Thread(() -> {
             try {
-                while (!Thread.currentThread().isInterrupted()) {
-                    Thread.sleep(HEARTBEAT_MS);
+                while (true) {
+                    synchronized (beatLock) {
+                        long until = now() + HEARTBEAT_MS;
+                        while (!probe && now() < until) beatLock.wait(Math.max(1, until - now()));
+                        probe = false;
+                    }
+                    long sentAt = now();
                     send(out, new JSONObject()
                         .put("topic", "phoenix")
                         .put("event", "heartbeat")
                         .put("payload", new JSONObject())
-                        .put("ref", String.valueOf(++ref))
+                        .put("ref", nextRef())
                         .toString());
+                    synchronized (beatLock) {
+                        while (lastHeard < sentAt) {
+                            if (LinkRules.dead(sentAt, lastHeard, now())) throw new IOException("no answer");
+                            beatLock.wait(Math.max(1, sentAt + LinkRules.REPLY_MS - now()));
+                        }
+                    }
                 }
-            } catch (Exception ignored) {
-                // Interrupted or the socket closed; the read loop reconnects.
+            } catch (InterruptedException done) {
+                // The connection already ended.
+            } catch (Exception e) {
+                // Nothing gets through any more: end it, and the loop connects again.
+                try {
+                    mine.close();
+                } catch (IOException ignored) {
+                    // Already gone.
+                }
             }
         }, "life-connect-heartbeat");
         beat.setDaemon(true);
@@ -205,60 +289,75 @@ final class RealtimeSocket {
         return beat;
     }
 
-    private void read(DataInputStream in, OutputStream out) throws Exception {
-        ByteArrayOutputStream message = new ByteArrayOutputStream();
-        while (running) {
-            int b0 = in.readUnsignedByte();
-            int b1 = in.readUnsignedByte();
-            boolean fin = (b0 & 0x80) != 0;
-            int opcode = b0 & 0x0F;
-            long length = b1 & 0x7F;
-            if (length == 126) length = in.readUnsignedShort();
-            else if (length == 127) length = in.readLong();
-            if (length < 0 || length > MAX_FRAME) throw new IOException("frame too large");
-            byte[] mask = null;
-            if ((b1 & 0x80) != 0) {
-                mask = new byte[4];
-                in.readFully(mask);
-            }
-            byte[] data = new byte[(int) length];
-            in.readFully(data);
-            if (mask != null) for (int i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
+    /** A message's text so far; long ones come in several frames. */
+    private final ByteArrayOutputStream message = new ByteArrayOutputStream();
 
-            switch (opcode) {
-                case 0x0: // continuation
-                case 0x1: // text
-                    message.write(data);
-                    if (message.size() > MAX_FRAME) throw new IOException("message too large");
-                    if (fin) {
-                        handle(new String(message.toByteArray(), StandardCharsets.UTF_8));
-                        message.reset();
-                    }
-                    break;
-                case 0x8: // close
-                    throw new IOException("closed by server");
-                case 0x9: // ping
-                    frame(out, 0xA, data);
-                    break;
-                default: // pong, binary: ignore
-                    break;
-            }
+    private void readFrame(DataInputStream in, OutputStream out) throws IOException {
+        int b0 = in.readUnsignedByte();
+        int b1 = in.readUnsignedByte();
+        boolean fin = (b0 & 0x80) != 0;
+        int opcode = b0 & 0x0F;
+        long length = b1 & 0x7F;
+        if (length == 126) length = in.readUnsignedShort();
+        else if (length == 127) length = in.readLong();
+        if (length < 0 || length > MAX_FRAME) throw new IOException("frame too large");
+        byte[] mask = null;
+        if ((b1 & 0x80) != 0) {
+            mask = new byte[4];
+            in.readFully(mask);
+        }
+        byte[] data = new byte[(int) length];
+        in.readFully(data);
+        synchronized (beatLock) {
+            lastHeard = now();
+            beatLock.notifyAll();
+        }
+        if (mask != null) for (int i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
+
+        switch (opcode) {
+            case 0x0: // continuation
+            case 0x1: // text
+                message.write(data);
+                if (message.size() > MAX_FRAME) throw new IOException("message too large");
+                if (fin) {
+                    handle(new String(message.toByteArray(), StandardCharsets.UTF_8));
+                    message.reset();
+                }
+                break;
+            case 0x8: // close
+                throw new IOException("closed by server");
+            case 0x9: // ping
+                frame(out, 0xA, data);
+                break;
+            default: // pong, binary: ignore
+                break;
         }
     }
 
-    private void handle(String text) {
+    /** Throws when the relay says this phone's channel is refused or gone. */
+    private void handle(String text) throws IOException {
+        JSONObject message;
         try {
-            JSONObject message = new JSONObject(text);
-            if (!("realtime:" + topic).equals(message.optString("topic"))) return;
-            String event = message.optString("event");
+            message = new JSONObject(text);
+        } catch (Exception e) {
+            return;
+        }
+        if (!("realtime:" + topic).equals(message.optString("topic"))) return;
+        String event = message.optString("event");
+        JSONObject payload = message.optJSONObject("payload");
+        switch (LinkRules.join(event, payload == null ? "" : payload.optString("status"),
+            message.optString("ref"), joinRef, joined)) {
+            case REFUSED: throw new IOException("channel refused");
+            case JOINED: joined = true; return;
+            default: break;
+        }
+        try {
             if ("presence_state".equals(event) || "presence_diff".equals(event)) {
-                JSONObject payload = message.optJSONObject("payload");
                 if (payload != null) listener.onPresence(event, payload);
                 return;
             }
             if (!"broadcast".equals(event)) return;
-            JSONObject outer = message.optJSONObject("payload");
-            JSONObject inner = outer == null ? null : outer.optJSONObject("payload");
+            JSONObject inner = payload == null ? null : payload.optJSONObject("payload");
             String sealed = inner == null ? null : inner.optString("d", null);
             if (sealed != null) listener.onMessage(sealed);
         } catch (Exception ignored) {
