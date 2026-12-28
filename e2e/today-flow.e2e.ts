@@ -24,7 +24,7 @@ for (const lang of ["ar", "en"]) {
       .click();
     const box = page.getByRole("textbox", { name: ar ? "تسجيل سريع" : "Quick capture" });
     await box.fill("صرفت ٥٠ مواصلات");
-    await expect(page.getByText(/EGP.*50/).first()).toBeVisible();
+    await expect(page.getByRole("dialog").getByText(/EGP.*50/)).toBeVisible();
     await page.keyboard.press("Escape");
     await page
       .locator("summary")
