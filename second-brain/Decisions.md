@@ -147,3 +147,6 @@ A write that succeeds online updates the device copy before the app is told it's
 
 ## Say it and it lands in the calendar (2026-12-28)
 The owner's answer to Planner 2027: one sentence, typed or spoken in Egyptian Arabic or English, becomes several items. An item with an hour is a **task with a time**, not an event: it shows at its hour in the calendar, can be ticked, and rings on Android. An hour that could be morning or evening is asked, never assumed. Everything is listed before it's saved. Plain rules on the device (`src/data/capture.ts`); nothing is sent to an AI.
+
+## My patterns for habits (2026-12-28)
+A second tab on Habits, not a new menu item. It leads with coming back after a day without a habit, which is where the owner wants Life OS to be better than the planners it's compared with. Counts from real logs only ("47 of 55 days"), no score, streak or colour verdict. Habits are grouped as "Most days" and "Some days".

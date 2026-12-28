@@ -2680,4 +2680,33 @@ export const AR: Record<string, string> = {
     "اضغط إنشاء مرة أخرى لإضافة الباقي. لا شيء يُضاف مرتين.",
   "Everything ticked here is in Life OS already.": "كل ما هو محدد هنا موجود في Life OS بالفعل.",
   "Already in Life OS": "موجود بالفعل",
+  "My patterns": "أنماطي",
+  "Coming back": "الرجوع",
+  "The day after a day without a habit, you came back {a} of {b} times.":
+    "بعد يوم من غير العادة، رجعت لها في اليوم التالي {a} من {b} مرة.",
+  "No day without a habit to come back from yet.": "لا يوجد بعد يوم من غير عادة لترجع منه.",
+  "Most days": "معظم الأيام",
+  "Some days": "بعض الأيام",
+  "Too early to say": "ما زال مبكرًا",
+  "{a} of {b} days": "{a} من {b} يومًا",
+  "{a} of {b} weeks": "{a} من {b} أسبوعًا",
+  "Quietest on {day}: {a} of {b}. Other days: {c} of {d}.":
+    "أهدأ يوم هو {day}: {a} من {b}. باقي الأيام: {c} من {d}.",
+  "Came back the next day {a} of {b} times. Longest pause: {n} days.":
+    "رجعت في اليوم التالي {a} من {b} مرة. أطول توقف: {n} يوم.",
+  "Came back the next day {a} of {b} times.": "رجعت في اليوم التالي {a} من {b} مرة.",
+  "Last logged {n} days ago.": "آخر تسجيل منذ {n} يوم.",
+  "Ideas to try": "أفكار للتجربة",
+  "{habit} was last logged {n} days ago. A two-minute version today is enough to pick it up again.":
+    "آخر تسجيل لعادة «{habit}» منذ {n} يوم. نسخة من دقيقتين اليوم تكفي لترجع لها.",
+  "{habit} is quiet on {day}. Tie it to something you already do that day, or let that day be its day off.":
+    "عادة «{habit}» هادئة يوم {day}. اربطها بشيء تفعله أصلًا في هذا اليوم، أو اجعله يوم راحتها.",
+  "{habit} is quiet on {day}. Tie it to something you already do that day, such as a prayer, or let that day be its day off.":
+    "عادة «{habit}» هادئة يوم {day}. اربطها بشيء تفعله أصلًا في هذا اليوم، مثل صلاة، أو اجعله يوم راحتها.",
+  "{a} of your {b} habits come and go. Archiving one for now leaves more room for the others, and its history stays.":
+    "{a} من عاداتك الـ{b} تأتي وتذهب. أرشفة واحدة مؤقتًا تترك مساحة أكبر للباقي، ويبقى سجلها.",
+  "From what you logged in the last 8 weeks, up to yesterday.":
+    "مما سجلته في آخر 8 أسابيع، حتى أمس.",
+  "Patterns show after two weeks of logs, or four for a weekly habit.":
+    "تظهر الأنماط بعد أسبوعين من التسجيل، أو أربعة للعادة الأسبوعية.",
 };

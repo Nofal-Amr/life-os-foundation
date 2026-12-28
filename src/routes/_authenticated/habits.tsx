@@ -11,6 +11,7 @@ import {
 } from "@/data/habitCategories";
 
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { HabitPatterns } from "@/components/app/HabitPatterns";
 import { HabitDots } from "@/components/app/HabitDots";
 import { EntityIcon, EntityIdentityPicker } from "@/components/app/EntityIdentity";
 import { ListRow, RowCheck, RowList } from "@/components/app/ListRow";
@@ -29,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { HABIT_FREQUENCIES, labelOf } from "@/data/enums";
@@ -47,7 +49,7 @@ import {
 } from "@/data/habits";
 import { todayISO } from "@/lib/date";
 import { usePreferences } from "@/hooks/usePreferences";
-import { t } from "@/lib/i18n";
+import { getLang, t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/habits")({
   head: () => ({
@@ -83,6 +85,7 @@ function HabitsPage() {
   const logs = useQuery(habitLogsQuery());
   const today = todayISO();
 
+  const [view, setView] = useState<"habits" | "patterns">("habits");
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const [categoryTouched, setCategoryTouched] = useState(false);
@@ -166,7 +169,23 @@ function HabitsPage() {
         actions={<Button onClick={openCreate}>{t("New habit")}</Button>}
       />
 
-      {habits.isLoading || logs.isLoading ? (
+      {(habits.data ?? []).length ? (
+        <Tabs
+          dir={getLang() === "ar" ? "rtl" : "ltr"}
+          value={view}
+          onValueChange={(value) => setView(value as typeof view)}
+          className="mb-6"
+        >
+          <TabsList>
+            <TabsTrigger value="habits">{t("Habits")}</TabsTrigger>
+            <TabsTrigger value="patterns">{t("My patterns")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      ) : null}
+
+      {view === "patterns" && (habits.data ?? []).length ? (
+        <HabitPatterns habits={habits.data ?? []} today={today} />
+      ) : habits.isLoading || logs.isLoading ? (
         <LoadingState />
       ) : habits.error || logs.error ? (
         <ErrorState
