@@ -5,6 +5,7 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import { addDays, parseISO } from "date-fns";
+import { readsFrom } from "@/lib/date";
 import { format } from "@/lib/dates";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -42,7 +43,7 @@ export const activitiesQuery = () =>
       ) as Activity[],
   });
 
-/** The last 90 days of entries plus any running timer. */
+/** At least the last 90 days of entries plus any running timer. */
 export const timeEntriesQuery = () =>
   queryOptions({
     queryKey: timeKeys.entries,
@@ -51,7 +52,7 @@ export const timeEntriesQuery = () =>
         await supabase
           .from("time_entries")
           .select("*")
-          .gte("started_at", addDays(new Date(), -90).toISOString())
+          .gte("started_at", readsFrom(90, "month"))
           .order("started_at", { ascending: false }),
       ) as TimeEntry[],
   });

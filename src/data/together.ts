@@ -8,6 +8,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { readsFrom } from "@/lib/date";
 import { unwrap } from "@/lib/supabase-helpers";
 
 export type Pod = Database["public"]["Tables"]["pods"]["Row"];
@@ -46,7 +47,7 @@ export const podEventsQuery = () =>
         await supabase
           .from("pod_events")
           .select("*")
-          .gte("starts_at", new Date(Date.now() - 86_400_000).toISOString())
+          .gte("starts_at", readsFrom(1))
           .order("starts_at"),
       ) as PodEvent[],
   });

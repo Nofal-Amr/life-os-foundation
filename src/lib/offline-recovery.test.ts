@@ -1,6 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { missingColumnOf, withClientIds, withoutColumn } from "./offline";
+import { missingColumnOf, replayHeaders, withClientIds, withoutColumn } from "./offline";
 
 describe("missingColumnOf", () => {
   it("reads the column out of PostgREST's message", () => {
@@ -55,5 +58,50 @@ describe("withClientIds", () => {
     expect(withClientIds("PATCH", "tasks", none, body)).toBe(body);
     expect(withClientIds("POST", "pod_members", none, body)).toBe(body);
     expect(withClientIds("POST", "tasks", new URLSearchParams("on_conflict=id"), body)).toBe(body);
+  });
+
+  it("covers every table the app adds rows to", () => {
+    // Usage records are only counts for the user's own page; a repeat is harmless.
+    const skipped = new Set(["ux_events"]);
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((item) =>
+        item.isDirectory()
+          ? files(join(dir, item.name))
+          : /\.tsx?$/.test(item.name) && !/\.(test|server)\./.test(item.name)
+            ? [join(dir, item.name)]
+            : [],
+      );
+    const tables = new Set(
+      files("src").flatMap((file) =>
+        [...readFileSync(file, "utf8").matchAll(/\.from\("(\w+)"[^)]*\)\s*\.insert\(/g)].map(
+          (match) => match[1]!,
+        ),
+      ),
+    );
+    expect(tables.size).toBeGreaterThan(30);
+    const missing = [...tables].filter(
+      (table) =>
+        !skipped.has(table) && !("id" in JSON.parse(withClientIds("POST", table, none, "{}"))),
+    );
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("replayHeaders", () => {
+  const single = { accept: "application/vnd.pgrst.object+json", prefer: "return=representation" };
+
+  it("lets a new row that was already saved pass quietly", () => {
+    const headers = replayHeaders({ method: "POST", headers: single }, "t");
+    expect(headers["accept"]).toBe("application/json");
+    expect(headers["prefer"]).toBe("return=representation,resolution=ignore-duplicates");
+    expect(headers["authorization"]).toBe("Bearer t");
+  });
+
+  it("keeps an upsert's own way of handling copies, and leaves changes alone", () => {
+    const upsert = { prefer: "resolution=merge-duplicates" };
+    expect(replayHeaders({ method: "POST", headers: upsert }, null)["prefer"]).toBe(
+      "resolution=merge-duplicates",
+    );
+    expect(replayHeaders({ method: "PATCH", headers: single }, null)).toEqual(single);
   });
 });

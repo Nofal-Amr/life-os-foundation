@@ -694,16 +694,57 @@ async function queueWrite(
   return jsonResponse(single ? (result[0] ?? null) : result, method === "POST" ? 201 : 200);
 }
 
-/** Tables of things people make, each with its own uuid `id`. */
+/**
+ * Tables whose rows each have their own uuid `id`: every table the app adds
+ * rows to. offline-recovery.test.ts fails when a new one is missing here.
+ */
 const OWN_ID_TABLES = new Set([
-  "tasks",
-  "projects",
-  "goals",
-  "habits",
-  "notes",
+  "account_pockets",
+  "accounts",
+  "activities",
+  "capabilities",
+  "class_sessions",
+  "courses",
+  "dhikr_logs",
   "events",
-  "transactions",
+  "evidence",
+  "finance_categories",
+  "food_logs",
+  "foods",
+  "fuel_fillups",
+  "goals",
+  "habit_logs",
+  "habits",
+  "meal_plan_items",
+  "medications",
+  "notes",
+  "payday_config",
+  "people",
+  "person_interactions",
+  "person_links",
+  "pod_events",
+  "pod_list_items",
+  "pod_lists",
+  "profiles",
+  "projects",
+  "recurring_costs",
+  "relationship_rules",
   "reminders",
+  "resource_readings",
+  "resources",
+  "rpg_purchases",
+  "rpg_rewards",
+  "study_items",
+  "tasks",
+  "time_entries",
+  "transactions",
+  "work_corrections",
+  "work_events",
+  "work_leaves",
+  "work_places",
+  "workout_routines",
+  "workout_sets",
+  "workouts",
 ]);
 
 /**
@@ -812,6 +853,26 @@ export function syncNow(): Promise<void> {
   return flushing;
 }
 
+/** The headers a queued change is sent again with. */
+export function replayHeaders(
+  entry: { method: string; headers: Record<string, string> },
+  token: string | null,
+): Record<string, string> {
+  const headers = { ...entry.headers };
+  if (token) headers["authorization"] = `Bearer ${token}`;
+  // Replays must be safe to repeat if a response was lost on the way back.
+  if (entry.method === "POST") {
+    const prefer = headers["prefer"] ?? "";
+    if (!prefer.includes("resolution="))
+      headers["prefer"] = [prefer, "resolution=ignore-duplicates"].filter(Boolean).join(",");
+    // A row that is already there comes back as no rows. Asking for exactly
+    // one would turn that into an error, and a saved change would be reported
+    // as refused. Nobody reads the answer here, so ask for a list.
+    headers["accept"] = "application/json";
+  }
+  return headers;
+}
+
 async function flush() {
   if (!navigator.onLine) return;
   let entries: OutboxEntry[];
@@ -830,14 +891,7 @@ async function flush() {
   let synced = false;
 
   for (const entry of entries) {
-    const headers = { ...entry.headers };
-    if (token) headers["authorization"] = `Bearer ${token}`;
-    // Replays must be safe to repeat if a response was lost on the way back.
-    if (entry.method === "POST") {
-      const prefer = headers["prefer"] ?? "";
-      if (!prefer.includes("resolution="))
-        headers["prefer"] = [prefer, "resolution=ignore-duplicates"].filter(Boolean).join(",");
-    }
+    const headers = replayHeaders(entry, token);
     let response: Response;
     try {
       response = await nativeFetch(entry.url, {
