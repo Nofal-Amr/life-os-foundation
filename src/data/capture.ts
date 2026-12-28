@@ -1,7 +1,9 @@
 /**
- * One line, understood: "120 lunch" is spending, "+500 bonus" is income,
- * "call mom tomorrow" is a task due tomorrow. Plain rules, no guessing
- * beyond what's typed — the preview always shows what it will save.
+ * What you type or say, understood: "120 lunch" is spending, "+500 bonus" is
+ * income, "call mom tomorrow" is a task due tomorrow, and "مذاكرة الساعة 5،
+ * جيم الساعة 7" is two tasks at those hours. Plain rules, in English and
+ * Egyptian Arabic, no guessing beyond what's said: the preview always shows
+ * what will be saved, and an hour that could be morning or evening is asked.
  */
 import { addDays, nextDay, type Day } from "date-fns";
 import { format } from "@/lib/dates";
@@ -9,10 +11,111 @@ import { format } from "@/lib/dates";
 export type Capture =
   | { kind: "spending"; amount: number; note: string }
   | { kind: "income"; amount: number; note: string }
-  | { kind: "task"; title: string; due: string | null };
+  | {
+      kind: "task";
+      title: string;
+      due: string | null;
+      /** "HH:mm" on the due day, when an hour was said. */
+      time?: string;
+      /** The hour could be morning or evening: `time` is the morning one until the user picks. */
+      ask?: true;
+      /** Reads like thinking aloud, not a thing to do: left out unless the user adds it. */
+      aside?: true;
+    };
+
+/* ------------------------------- words -------------------------------- */
+
+type Token = { raw: string; n: string };
+type Period = "am" | "noon" | "pm" | "night";
 
 const NUMBER = String.raw`(\d+(?:[.,]\d{1,2})?)`;
-const DAYS: Record<string, Day> = {
+
+/** Arabic-Indic digits to plain ones, so "١٢٠ غدا" works too. */
+function plainDigits(text: string): string {
+  return text
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+/** One spelling for matching only: أ/إ/آ → ا, ة → ه, ى → ي, no vowel marks. */
+function norm(word: string): string {
+  return word
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[.!?؟]+$/, "");
+}
+
+const tokenize = (text: string): Token[] =>
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((raw) => ({ raw, n: norm(raw) }));
+
+const words = (tokens: Token[]) => tokens.map((token) => token.raw).join(" ");
+
+const amount = (value: string) => Number(value.replace(",", "."));
+
+const HOURS: Record<string, number> = {
+  واحده: 1,
+  الواحده: 1,
+  اتنين: 2,
+  اثنين: 2,
+  تلاته: 3,
+  ثلاثه: 3,
+  اربعه: 4,
+  خمسه: 5,
+  سته: 6,
+  سبعه: 7,
+  تمانيه: 8,
+  تمنيه: 8,
+  ثمانيه: 8,
+  تسعه: 9,
+  عشره: 10,
+  حداشر: 11,
+  اتناشر: 12,
+  اطناشر: 12,
+};
+const FRACTIONS: Record<string, number> = {
+  ونص: 30,
+  ونصف: 30,
+  وربع: 15,
+  وتلت: 20,
+  وثلث: 20,
+  وخمسه: 5,
+  وعشره: 10,
+};
+const LESS: Record<string, number> = { ربع: 15, تلت: 20, ثلث: 20, خمسه: 5, عشره: 10 };
+
+const PERIODS: Record<string, Period> = {
+  am: "am",
+  ص: "am",
+  الصبح: "am",
+  صباحا: "am",
+  الفجر: "am",
+  الضهر: "noon",
+  الظهر: "noon",
+  pm: "pm",
+  م: "pm",
+  العصر: "pm",
+  المغرب: "pm",
+  المسا: "pm",
+  مساء: "pm",
+  بالليل: "night",
+  بليل: "night",
+  ليلا: "night",
+};
+/** Period words that are never the thing itself (unlike "صلاة العصر"). */
+const PLAIN_PERIODS = new Set(["الصبح", "صباحا", "بالليل", "بليل", "ليلا", "مساء"]);
+const TIME_MARKERS = new Set(["الساعه", "at", "@", "by"]);
+const BEFORE_TIME = new Set(["علي", "ع", "في", "من"]);
+
+const TODAY = new Set(["today", "النهارده", "انهارده", "اليوم"]);
+const TONIGHT = new Set(["tonight", "الليله", "الليلادي"]);
+const TOMORROW = new Set(["tomorrow", "tmrw", "بكره", "بكرا", "غدا"]);
+const EN_DAYS: Record<string, Day> = {
   sunday: 0,
   sun: 0,
   monday: 1,
@@ -28,59 +131,379 @@ const DAYS: Record<string, Day> = {
   saturday: 6,
   sat: 6,
 };
+const AR_DAYS: Record<string, Day> = {
+  الاحد: 0,
+  الحد: 0,
+  الاتنين: 1,
+  الاثنين: 1,
+  التلات: 2,
+  الثلاثاء: 2,
+  التلاتاء: 2,
+  الاربع: 3,
+  الاربعاء: 3,
+  الخميس: 4,
+  الجمعه: 5,
+  السبت: 6,
+};
+/** These also mean "the limit", "both", "the three", "the four": only days after "يوم". */
+const NEEDS_YOM = new Set(["الحد", "الاتنين", "التلات", "الاربع"]);
+const NEXT = new Set(["الجاي", "الجايه", "القادم"]);
 
-/** Arabic-Indic digits to plain ones, so "١٢٠ غدا" works too. */
-function plainDigits(text: string): string {
-  return text
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+/** A number of these is a duration or a count, never money. */
+const UNIT =
+  /^(am|pm|h|min|mins|minutes?|hours?|days?|times|kg|km|ص|م|دقيقه|دقايق|دقائق|ساعه|ساعات|ايام|يوم|مرات|كيلو)$/;
+
+const ARABIC = /[\u0600-\u06FF]/;
+
+/* -------------------------------- time -------------------------------- */
+
+type Time = {
+  hour: number;
+  minute: number;
+  period: Period | null;
+  exact: boolean;
+  start: number;
+  end: number;
+};
+
+/** An hour starting at `i`: "الساعة 5 ونص العصر", "at 5", "5:30pm", "7 الصبح". */
+function timeAt(tokens: Token[], i: number): Time | null {
+  let at = i;
+  if (BEFORE_TIME.has(tokens[at]?.n ?? "") && tokens[at + 1]?.n === "الساعه") at += 1;
+  const marked = TIME_MARKERS.has(tokens[at]?.n ?? "");
+  if (marked) at += 1;
+  const word = tokens[at]?.n;
+  if (!word) return null;
+
+  let hour: number;
+  let minute = 0;
+  let period: Period | null = null;
+  let exact = false;
+  let clock = false;
+  const digits = /^(\d{1,2})(?::(\d{2}))?(am|pm|ص|م)?$/.exec(word);
+  if (digits) {
+    hour = Number(digits[1]);
+    clock = digits[2] != null;
+    minute = Number(digits[2] ?? 0);
+    if (digits[3]) period = PERIODS[digits[3]]!;
+    exact = hour > 12 || hour === 0 || (clock && digits[1]!.startsWith("0"));
+  } else if (word in HOURS) hour = HOURS[word]!;
+  else return null;
+  if (hour > 23 || minute > 59) return null;
+
+  let end = at + 1;
+  const next = () => tokens[end]?.n ?? "";
+  // "الساعة 5 دقايق" isn't an hour.
+  if (!period && UNIT.test(next()) && !(next() in PERIODS)) return null;
+  const spokenMinutes = marked || !digits;
+  if (!clock && next() in FRACTIONS && (spokenMinutes || /^و(نص|نصف|ربع|تلت|ثلث)$/.test(next()))) {
+    minute = FRACTIONS[next()]!;
+    end += 1;
+  } else if (!clock && next() === "الا" && (tokens[end + 1]?.n ?? "") in LESS) {
+    minute = 60 - LESS[tokens[end + 1]!.n]!;
+    hour = hour === 1 ? 12 : hour - 1;
+    end += 2;
+  }
+  if (!period && next() in PERIODS) {
+    period = PERIODS[next()]!;
+    end += 1;
+  } else if (!period && next() === "in" && tokens[end + 1]?.n === "the") {
+    const part = tokens[end + 2]?.n;
+    if (part === "morning") period = "am";
+    if (part === "afternoon" || part === "evening") period = "pm";
+    if (period) end += 3;
+  } else if (!period && next() === "at" && tokens[end + 1]?.n === "night") {
+    period = "night";
+    end += 2;
+  }
+  // A bare number is only an hour when something says so.
+  if (!marked && !clock && !period) return null;
+  return { hour, minute, period, exact, start: i, end };
 }
 
-const amount = (value: string) => Number(value.replace(",", "."));
+function findTimes(tokens: Token[]): Time[] {
+  const found: Time[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const time = timeAt(tokens, i);
+    if (time) {
+      found.push(time);
+      i = time.end - 1;
+    }
+  }
+  return found;
+}
 
-export function parseCapture(input: string, today = new Date()): Capture | null {
-  const text = plainDigits(input).trim().replace(/\s+/g, " ");
-  if (!text) return null;
+/** "من 5 ل 7", "from 5 to 7": kept in the words, since only a start could be saved. */
+const RANGE =
+  /(^| )(من|from) (الساعه )?\d{1,2}(:\d{2})?( (ص|م|am|pm))? ?(ل|لـ|لحد|الي|لغايه|حتي|to|until|till) ?(الساعه )?\d{1,2}/;
 
-  // "+500 bonus" / "bonus +500": money in.
-  const income =
-    new RegExp(`^\\+\\s?${NUMBER}(?:\\s+(.+))?$`).exec(text) ??
-    new RegExp(`^(.+?)\\s+\\+\\s?${NUMBER}$`).exec(text);
-  if (income) {
-    const first = income[1]!;
-    const isLeading = /^\+/.test(text);
-    const value = amount(isLeading ? first : income[2]!);
-    const note = (isLeading ? income[2] : first) ?? "";
-    if (value > 0) return { kind: "income", amount: value, note: note.trim() };
+/* -------------------------------- days -------------------------------- */
+
+type DayWord = { start: number; end: number; date: Date; tonight: boolean };
+
+function dayAt(tokens: Token[], i: number, today: Date): DayWord | null {
+  const word = tokens[i]!.n;
+  const after = tokens[i + 1]?.n ?? "";
+  const make = (length: number, date: Date, tonight = false) => ({
+    start: i,
+    end: i + length,
+    date,
+    tonight,
+  });
+  if (word === "بعد" && (TOMORROW.has(after) || after === "غد"))
+    return ARABIC.test(after) ? make(2, addDays(today, 2)) : null;
+  if (TODAY.has(word)) return make(1, today);
+  if (TONIGHT.has(word)) return make(1, today, true);
+  if (TOMORROW.has(word)) return make(1, addDays(today, 1));
+
+  const prefixed = ["يوم", "on", "next"].includes(word);
+  const name = prefixed ? after : word;
+  const day = AR_DAYS[name] ?? EN_DAYS[name];
+  if (day == null || (NEEDS_YOM.has(name) && word !== "يوم")) return null;
+  let length = prefixed ? 2 : 1;
+  if (NEXT.has(tokens[i + length]?.n ?? "")) length += 1;
+  // "every Sunday", "كل يوم حد": still that day, but the words stay.
+  return make(length, nextDay(today, day));
+}
+
+/**
+ * The day said in these words. It leaves the title only from an end of it, so
+ * "خطة بكرة مع احمد" keeps its meaning. English days count at the ends only.
+ */
+function takeDay(tokens: Token[], today: Date) {
+  for (let i = 0; i < tokens.length; i++) {
+    const day = dayAt(tokens, i, today);
+    if (!day) continue;
+    const atStart = day.start === 0;
+    const atEnd = day.end === tokens.length;
+    const arabic = ARABIC.test(tokens[i]!.n);
+    // In Egypt "غدا" at the start is lunch; "tomorrow" is بكرة.
+    if (tokens[i]!.n === "غدا" && !atEnd && !tokens[i]!.raw.includes("\u064B")) continue;
+    const bareEnglishName = tokens[i]!.n in EN_DAYS;
+    if (!arabic && !atEnd && (!atStart || bareEnglishName)) continue;
+    const before = tokens[i - 1]?.n ?? "";
+    const partOfName = ["every", "كل", "صلاه", "خطبه"].includes(before);
+    const rest = [...tokens.slice(0, day.start), ...tokens.slice(day.end)];
+    const strip = (atStart || atEnd) && !partOfName && rest.length > 0;
+    return { day, rest: strip ? rest : tokens, leads: atStart };
+  }
+  return { day: null, rest: tokens, leads: false };
+}
+
+/* ------------------------------ splitting ------------------------------ */
+
+/** Words that begin with و themselves, so it isn't "and". */
+const STARTS_WITH_WAW =
+  /^(ورش|واجب|وصل|وصول|ورق|ورد|وقت|وقف|ودي|وجب|وظيف|وزن|وزع|وضوء|ولد|ولاد|والد|وليد|وائل|وفاء|وسام|وثيق|وثائق|وكال|وكيل|وضب|وري|واحد|وحد|وشوش|وسط|وعد)/;
+const INTENT = /^و?(عندي|محتاج|محتاجه|محتاجين|عايز|عايزه|عاوز|عاوزه|لازم)$/;
+const THEN = new Set(["وبعدين", "بعدين", "ثم", "then"]);
+const FILLER = /^(اوكي|اوك|طيب|طب|يعني|امم+|اه|ok|okay|so|um+|well)$/;
+const THINKING = /^و?(انا|مش|اصل|بحاول|باحاول|مثلا|i|i'm|im|not|maybe)$/;
+
+/** "وجيم" → "جيم" where a new item starts. */
+function dropAnd(tokens: Token[]): Token[] {
+  const [first, ...rest] = tokens;
+  if (!first) return tokens;
+  if (first.n === "و" || first.n === "and") return rest;
+  if (first.n.length > 2 && first.n.startsWith("و") && !STARTS_WITH_WAW.test(first.n))
+    return [{ raw: first.raw.slice(1), n: first.n.slice(1) }, ...rest];
+  return tokens;
+}
+
+/** Speech arrives without commas, so hours and "عندي/محتاج" also mark where items end. */
+function splitClause(tokens: Token[], today: Date): Token[][] {
+  const cuts = new Set<number>();
+  tokens.forEach((token, i) => {
+    if (i > 0 && (THEN.has(token.n) || (token.n.startsWith("و") && INTENT.test(token.n))))
+      cuts.add(i);
+  });
+
+  const times = RANGE.test(tokens.map((token) => token.n).join(" ")) ? [] : findTimes(tokens);
+  if (times.length) {
+    const lead = tokens.slice(0, times[0]!.start);
+    const day = lead.length ? dayAt(lead, 0, today) : null;
+    const timeFirst = lead.length === 0 || (day != null && day.end === lead.length);
+    times.forEach((time, index) => {
+      if (timeFirst) {
+        if (index > 0) cuts.add(time.start);
+        return;
+      }
+      let end = time.end;
+      const trailing = end < tokens.length ? dayAt(tokens, end, today) : null;
+      if (trailing) end = trailing.end;
+      const next = tokens[end];
+      if (!next) return;
+      const joined = next.n === "and" || (next.n.startsWith("و") && !STARTS_WITH_WAW.test(next.n));
+      if (joined || times.length > 1) cuts.add(end);
+    });
   }
 
-  // "120 lunch" / "lunch 120": money out — a number with words, nothing else.
+  const parts: Token[][] = [];
+  let from = 0;
+  for (const cut of [...cuts].sort((a, b) => a - b)) {
+    parts.push(tokens.slice(from, cut));
+    from = cut;
+  }
+  parts.push(tokens.slice(from));
+  return parts;
+}
+
+/* ------------------------------ one item ------------------------------ */
+
+function readMoney(text: string): Capture | null {
+  // "+500 bonus" / "bonus +500": money in.
+  const plusFirst = new RegExp(`^\\+\\s?${NUMBER}(?:\\s+(.+))?$`).exec(text);
+  const plusLast = new RegExp(`^(.+?)\\s+\\+\\s?${NUMBER}$`).exec(text);
+  if (plusFirst || plusLast) {
+    const value = amount(plusFirst ? plusFirst[1]! : plusLast![2]!);
+    const note = (plusFirst ? plusFirst[2] : plusLast![1]) ?? "";
+    if (value > 0) return { kind: "income", amount: value, note: note.trim() };
+  }
+  // "120 lunch" / "lunch 120": money out, a number with words, nothing else.
   const leading = new RegExp(`^${NUMBER}(?:\\s+(.+))?$`).exec(text);
-  const trailing = new RegExp(`^(.+?)\\s+${NUMBER}$`).exec(text);
-  if (leading && !/^\d+\s*(am|pm|h|min|mins|minutes|hours?)\b/i.test(text)) {
+  if (leading && !UNIT.test(norm(leading[2]?.split(" ")[0] ?? ""))) {
     const value = amount(leading[1]!);
     if (value > 0) return { kind: "spending", amount: value, note: (leading[2] ?? "").trim() };
   }
-  if (trailing && !/\b(at|by|in|on)$/i.test(trailing[1]!)) {
+  const trailing = new RegExp(`^(.+?)\\s+${NUMBER}$`).exec(text);
+  if (trailing && !/(^|\s)(at|by|in|on|الساعه)$/.test(norm(trailing[1]!))) {
     const value = amount(trailing[2]!);
     if (value > 0) return { kind: "spending", amount: value, note: trailing[1]!.trim() };
   }
+  return null;
+}
 
-  // Anything else is a task; a day word at the end sets the due date.
-  let title = text;
-  let due: string | null = null;
-  const when =
-    /\s+(today|tonight|tomorrow|tmrw|بكرة|بكره|غدا|النهارده|اليوم|(?:on |next )?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|wed|thu|fri|sat))$/i.exec(
-      text,
-    );
-  if (when) {
-    const word = when[1]!.toLowerCase().replace(/^(on|next) /, "");
-    if (["today", "tonight", "اليوم", "النهارده"].includes(word)) due = format(today, "yyyy-MM-dd");
-    else if (["tomorrow", "tmrw", "بكرة", "بكره", "غدا"].includes(word))
-      due = format(addDays(today, 1), "yyyy-MM-dd");
-    else if (word in DAYS) due = format(nextDay(today, DAYS[word]!), "yyyy-MM-dd");
-    if (due) title = text.slice(0, when.index).trim();
+const iso = (date: Date) => format(date, "yyyy-MM-dd");
+const clockTime = (hour: number, minute: number) =>
+  `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+
+/** The hour on a 24-hour clock; both readings when nothing says which half of the day. */
+function hoursOf(time: Time, period: Period | null): { hour: number; nextDay: boolean }[] {
+  const { hour } = time;
+  const only = (value: number, next = false) => [{ hour: value, nextDay: next }];
+  if (time.exact) return only(hour);
+  if (period === "am") return only(hour % 12);
+  if (period === "noon") return only(hour >= 10 ? hour : hour + 12);
+  if (period === "pm") return only((hour % 12) + 12);
+  // Night: 9 is 21:00; 12, 1 or 2 is already the next date.
+  if (period === "night") return hour >= 5 && hour < 12 ? only(hour + 12) : only(hour % 12, true);
+  if (hour === 12) return only(12);
+  return [
+    { hour, nextDay: false },
+    { hour: hour + 12, nextDay: false },
+  ];
+}
+
+function readItem(
+  tokens: Token[],
+  now: Date,
+  inherited: Date | null,
+): { capture: Capture | null; leadingDay: Date | null } {
+  const text = words(tokens);
+  const money = (value: Token[]) => readMoney(words(value));
+  const range = RANGE.test(tokens.map((token) => token.n).join(" "));
+  const time = range ? undefined : findTimes(tokens)[0];
+
+  if (!time && !range) {
+    const spent = money(tokens);
+    if (spent) return { capture: spent, leadingDay: null };
   }
-  if (!title) return null;
-  return { kind: "task", title, due };
+
+  let period = time?.period ?? null;
+  let rest = tokens;
+  if (time) {
+    let start = time.start;
+    const before = tokens[start - 1]?.n ?? "";
+    if (!period && before in PERIODS && before.length > 2) {
+      period = PERIODS[before]!;
+      if (PLAIN_PERIODS.has(before)) start -= 1;
+    }
+    rest = [...tokens.slice(0, start), ...tokens.slice(time.end)];
+  }
+  const { day, rest: titleTokens, leads } = takeDay(rest, now);
+  if (day?.tonight && !period) period = "night";
+
+  let due = day?.date ?? inherited;
+  let clock: string | undefined;
+  let ask = false;
+  if (time) {
+    const base = due ?? now;
+    const at = (option: { hour: number; nextDay: boolean }) => {
+      const date = addDays(base, option.nextDay ? 1 : 0);
+      return new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+        option.hour,
+        time.minute,
+      );
+    };
+    const options = hoursOf(time, period);
+    // On today's date, an hour that has gone by isn't the one meant.
+    const ahead = options.filter((option) => at(option) > now);
+    const possible = ahead.length ? ahead : options;
+    due = at(possible[0]!);
+    // "الساعة 5" said late at night, with no day: tomorrow's.
+    if (!ahead.length && !day && !inherited) due = addDays(due, 1);
+    clock = clockTime(possible[0]!.hour, time.minute);
+    ask = possible.length > 1;
+  }
+
+  const title = words(titleTokens).replace(/^[\s.:-]+|[\s.:-]+$/g, "") || text;
+  const aside =
+    !time && !day && THINKING.test(tokens[0]?.n ?? "") && !tokens.some((x) => INTENT.test(x.n));
+  return {
+    capture: title
+      ? {
+          kind: "task",
+          title,
+          due: due ? iso(due) : null,
+          ...(clock ? { time: clock } : {}),
+          ...(ask ? { ask: true as const } : {}),
+          ...(aside ? { aside: true as const } : {}),
+        }
+      : null,
+    leadingDay: leads && day ? day.date : null,
+  };
+}
+
+/* ------------------------------ the parser ------------------------------ */
+
+const clean = (input: string) => plainDigits(input).trim();
+
+/** Everything in what was typed or said, in order. */
+export function parseCaptures(input: string, now = new Date()): Capture[] {
+  const clauses = clean(input)
+    // A comma between digits is a decimal ("12,5"), not a list.
+    .split(/\s*(?:[،؛;\n]|,(?!\d)|[.!?؟](?=\s))\s*/)
+    .filter(Boolean);
+  const items: Capture[] = [];
+  let inherited: Date | null = null;
+  for (const clause of clauses) {
+    for (const part of splitClause(tokenize(clause), now)) {
+      let tokens = part;
+      while (tokens.length > 1 && (FILLER.test(tokens[0]!.n) || THEN.has(tokens[0]!.n)))
+        tokens = tokens.slice(1);
+      if (items.length) tokens = dropAnd(tokens);
+      if (!tokens.length || (tokens.length === 1 && FILLER.test(tokens[0]!.n))) continue;
+      const { capture, leadingDay } = readItem(tokens, now, inherited);
+      if (!capture) continue;
+      // "بكرة مذاكرة الساعة 5، جيم الساعة 7": the opening day covers what follows.
+      if (leadingDay) inherited = leadingDay;
+      items.push(capture);
+    }
+  }
+  return items;
+}
+
+/** The whole line as one item, however many it could be. */
+export function parseCapture(input: string, now = new Date()): Capture | null {
+  const tokens = tokenize(clean(input));
+  return tokens.length ? readItem(tokens, now, null).capture : null;
+}
+
+/** The evening reading of an hour that was asked about. */
+export function eveningOf(time: string): string {
+  const [hour = 0, minute = 0] = time.split(":").map(Number);
+  return clockTime((hour % 12) + 12, minute);
 }

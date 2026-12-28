@@ -1,11 +1,16 @@
 ---
 tags: [handoff]
-updated: 2026-11-18
+updated: 2026-12-28
 ---
 
 # Handoff for the next session
 
-## Latest: 2026-11-18, part 2 (READ FIRST)
+## Latest: 2026-12-28 (READ FIRST)
+- **PR 97**: `main` was broken from 5 to 28 Dec because another project's `app.js`, `sw.js` and `package.json` were uploaded over the root. Removed; deploys work again.
+- **Say it and it lands in the calendar**: the + box splits one sentence into several items, reads hours and days in Egyptian Arabic, asks morning or evening when unclear, and listens in Arabic (switch under the box). See Decisions.
+- Not done: "from 5 to 7" keeps its words but sets no time; "every Sunday" sets the next Sunday only; long rambling speech is split by rules, not understood. The Android web-view apps need a new APK to get this. The microphone has not been tried on a real phone in Arabic.
+
+## 2026-11-18, part 2
 Read [[2026-11-18 - Life Connect fixes, three builds, space projects]]. Merged and live (CI green, live site 200):
 - **PR 86** Life Connect: no crash when a setting (the OTP switch) is changed; the socket closes off the main thread.
 - **PR 87** Music remote is a real player (MediaSession): play/pause/next/previous, phone volume keys and slider change the SIM phone's volume. "Show what's playing" needs notification access on the SIM phone (new checklist item).

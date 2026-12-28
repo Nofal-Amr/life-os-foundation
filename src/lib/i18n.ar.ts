@@ -2640,4 +2640,21 @@ export const AR: Record<string, string> = {
   "Main phone": "الهاتف الرئيسي",
   "Calls and texts can only pass between your phones while both are online. They come through again once it reconnects.":
     "تنتقل المكالمات والرسائل بين هاتفيك فقط عندما يكون كلاهما متصلًا بالإنترنت. ستصل من جديد عندما يعود الاتصال.",
+  "Study at 5, gym at 7, call mom · 120 lunch": "مذاكرة الساعة 5، جيم الساعة 7، كلم ماما · 120 غدا",
+  "What will be saved": "ما سيُحفظ",
+  "Task, no day yet": "مهمة بلا يوم بعد",
+  "Left out": "لن تُضاف",
+  "Morning or evening?": "صباحًا أم مساءً؟",
+  "Pick morning or evening first.": "اختر صباحًا أم مساءً أولًا.",
+  "Several things at once is fine. You check the list before it's saved.":
+    "يمكنك قول أشياء كثيرة معًا. تراجع القائمة قبل الحفظ.",
+  "Split it up": "قسّمها",
+  "Keep as one": "اتركها واحدة",
+  "Microphone language": "لغة الميكروفون",
+  "In the calendar": "في التقويم",
+  "Add an account in Money first.": "أضف حسابًا في المال أولًا.",
+  "Voice input isn't available here.": "الإدخال الصوتي غير متاح هنا.",
+  "Task added.": "أُضيفت المهمة.",
+  "Income logged.": "سُجّل الدخل.",
+  "Spending logged.": "سُجّل المصروف.",
 };
