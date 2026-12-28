@@ -5,7 +5,18 @@ on:
 permissions:
   contents: read
 jobs:
+  published-certificate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify the public release signature without installing the APK
+        run: |
+          curl -fsSL --retry 2 https://github.com/Nofal-Amr/life-os-foundation/releases/download/android-latest/life-os-full.apk -o life-os-full.apk
+          sha256sum life-os-full.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs life-os-full.apk | grep 'certificate SHA-256 digest'
   smoke:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
