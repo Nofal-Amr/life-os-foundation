@@ -144,3 +144,6 @@ A project belongs to one place: personal Projects, Work or Study. Projects shows
 
 ## Offline layer: device copy first, then answer (2026-11-18)
 A write that succeeds online updates the device copy before the app is told it's done, so the re-read after a save never shows old data. (PR 93)
+
+## Say it and it lands in the calendar (2026-12-28)
+The owner's answer to Planner 2027: one sentence, typed or spoken in Egyptian Arabic or English, becomes several items. An item with an hour is a **task with a time**, not an event: it shows at its hour in the calendar, can be ticked, and rings on Android. An hour that could be morning or evening is asked, never assumed. Everything is listed before it's saved. Plain rules on the device (`src/data/capture.ts`); nothing is sent to an AI.
