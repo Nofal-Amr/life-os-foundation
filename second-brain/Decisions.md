@@ -150,3 +150,13 @@ The owner's answer to Planner 2027: one sentence, typed or spoken in Egyptian Ar
 
 ## My patterns for habits (2026-12-28)
 A second tab on Habits, not a new menu item. It leads with coming back after a day without a habit, which is where the owner wants Life OS to be better than the planners it's compared with. Counts from real logs only ("47 of 55 days"), no score, streak or colour verdict. Habits are grouped as "Most days" and "Some days".
+
+## Coming back after days away (2026-12-28)
+
+The owner put this before other features: when you've been away, one small step instead of a pile of late tasks.
+
+- "Away" is four calendar days since Life OS was last opened on this device and since anything was logged on any device. A weekend off doesn't count. It needs at least three older tasks; fewer is an ordinary Today.
+- Today shows one task, the smallest by the user's own estimate, steps and energy. The ring, the stuck card, the focus list and Close the day step back. It stays light for seven days or until "Show my whole Today".
+- Nothing is moved by itself. "Clear the old dates" takes the date off the ticked tasks (repeating ones go to their next turn), with Undo. Urgent and high ones start unticked.
+- No "you missed N" and no count of days away.
+- Kept on the device (`lifeos:visits`), so no database change.

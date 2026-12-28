@@ -2713,4 +2713,17 @@ export const AR: Record<string, string> = {
     "مما سجلته في آخر 8 أسابيع، حتى أمس.",
   "Patterns show after two weeks of logs, or four for a weekly habit.":
     "تظهر الأنماط بعد أسبوعين من التسجيل، أو أربعة للعادة الأسبوعية.",
+  "Welcome back": "أهلًا برجوعك",
+  "No need to catch up. Start with one small thing.": "لا داعي لتعويض ما فات. ابدأ بشيء واحد صغير.",
+  "That's one done. Stopping here is fine.": "أنجزت واحدة. يمكنك التوقف هنا.",
+  "Nothing needs starting right now.": "لا يوجد ما تبدؤه الآن.",
+  "One more small thing": "شيء صغير آخر",
+  "Dated today": "بتاريخ اليوم",
+  "Older tasks": "مهام أقدم",
+  "They stay where they are until you want them.": "تبقى في مكانها إلى أن تريدها.",
+  "Clear the old dates": "امسح التواريخ القديمة",
+  "Show my whole Today": "اعرض يومي كاملًا",
+  "Old dates cleared": "تواريخ قديمة مُسحت",
+  "The tasks stay in Tasks, under All, without a date. Repeating ones go to their next turn. Urgent and high ones start unticked.":
+    "تبقى المهام في صفحة المهام، تحت «الكل»، بدون تاريخ. المتكررة تنتقل إلى موعدها التالي. العاجلة وعالية الأولوية تبدأ غير محددة.",
 };
