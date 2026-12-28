@@ -4,6 +4,8 @@ import { addDays, isToday, parseISO } from "date-fns";
 import { format } from "@/lib/dates";
 import {
   Check,
+  ScanLine,
+  Plus,
   Gauge,
   HeartPulse,
   Info,
@@ -134,7 +136,7 @@ import {
 } from "@/data/study";
 import { podEventsQuery, podsQuery } from "@/data/together";
 import { usePreferences } from "@/hooks/usePreferences";
-import { t } from "@/lib/i18n";
+import { getLang, t } from "@/lib/i18n";
 import { todayISO } from "@/lib/date";
 import { prayerTimesFor } from "@/lib/prayer";
 
@@ -245,15 +247,6 @@ type ComingUpItem = {
     | "/study"
     | "/calendar";
 };
-
-function SectionHeading({ title, detail }: { title: string; detail?: string | undefined }) {
-  return (
-    <div className="min-w-0">
-      <h2 className="text-lg font-semibold tracking-[-0.01em] text-foreground">{t(title)}</h2>
-      {detail ? <p className="mt-1 text-sm text-muted-foreground">{detail}</p> : null}
-    </div>
-  );
-}
 
 /**
  * Small filled / hollow segments. Purely a second reading of the count that is
@@ -424,6 +417,7 @@ function StatusRow({
 }
 
 function DashboardPage() {
+  const ar = getLang() === "ar";
   const queryClient = useQueryClient();
   const { fmtLongDate, fmtDate, fmtTime, fmtSlot, fmtMoney } = usePreferences();
   const today = todayISO();
@@ -980,7 +974,7 @@ function DashboardPage() {
       label="Money"
       value={
         paydayReady && payday
-          ? `${money.available >= 0 ? `${fmtMoney(money.available)} left to spend` : `Short by ${fmtMoney(Math.abs(money.available))}`} · payday in ${daysUntil(payday)} ${daysUntil(payday) === 1 ? "day" : "days"}`
+          ? `${money.available >= 0 ? `${fmtMoney(money.available)} left to spend` : ar ? `العجز ${fmtMoney(Math.abs(money.available))}` : `Short by ${fmtMoney(Math.abs(money.available))}`} · payday in ${daysUntil(payday)} ${daysUntil(payday) === 1 ? "day" : "days"}`
           : `${fmtMoney(money.liquid)} now · payday not set up yet`
       }
       to="/finance"
@@ -1066,15 +1060,17 @@ function DashboardPage() {
                 label: "Prayer",
                 detail:
                   nextPrayer && nextPrayerTime && nextPrayer !== "sunrise"
-                    ? `${nextPrayer[0]!.toUpperCase()}${nextPrayer.slice(1)} ${fmtTime(nextPrayerTime)}`
-                    : `${todayPrayerLogs.length} of 5 logged`,
+                    ? `${t(nextPrayer[0]!.toUpperCase() + nextPrayer.slice(1))} ${fmtTime(nextPrayerTime)}`
+                    : ar
+                      ? `سجّلت ${todayPrayerLogs.length} من ٥`
+                      : `${todayPrayerLogs.length} of 5 logged`,
                 onClick: () => openQuick("prayer"),
               }
             : {
                 key: "prayer",
                 icon: Moon,
                 label: "Prayer",
-                detail: "Set your location",
+                detail: ar ? "حدّد موقعك" : "Set your location",
                 to: "/spirit",
               },
         ]
@@ -1084,7 +1080,11 @@ function DashboardPage() {
       icon: Smile,
       label: "Mood",
       detail:
-        mood && energy ? `${MOOD_LABELS[mood - 1]} · ${ENERGY_LABELS[energy - 1]}` : "How are you?",
+        mood && energy
+          ? `${MOOD_LABELS[mood - 1]} · ${ENERGY_LABELS[energy - 1]}`
+          : ar
+            ? "عامل إيه؟"
+            : "How are you?",
       onClick: () => setSheet("mood"),
     },
     ...(isEnabled("food")
@@ -1093,7 +1093,13 @@ function DashboardPage() {
             key: "meal",
             icon: Utensils,
             label: "Meal",
-            detail: todayFoodLogs.length ? `${todayCalories} kcal today` : "Nothing yet today",
+            detail: todayFoodLogs.length
+              ? ar
+                ? `${todayCalories} سعرًا اليوم`
+                : `${todayCalories} kcal today`
+              : ar
+                ? "لم تسجّل وجبة بعد"
+                : "Nothing yet today",
             onClick: () => openQuick("meal"),
           },
         ]
@@ -1107,9 +1113,13 @@ function DashboardPage() {
             detail:
               paydayReady && payday
                 ? money.available >= 0
-                  ? `${fmtMoney(money.available)} left`
+                  ? ar
+                    ? `المتبقي ${fmtMoney(money.available)}`
+                    : `${fmtMoney(money.available)} left`
                   : `Short by ${fmtMoney(Math.abs(money.available))}`
-                : `${fmtMoney(money.liquid)} now`,
+                : ar
+                  ? `الآن ${fmtMoney(money.liquid)}`
+                  : `${fmtMoney(money.liquid)} now`,
             onClick: () => openQuick("money"),
           },
         ]
@@ -1122,7 +1132,9 @@ function DashboardPage() {
         const count = reflectionCount(todayReview.data, notes.data ?? [], today);
         return count
           ? `${count} ${count === 1 ? "thing" : "things"} today`
-          : "A good thing, an idea…";
+          : ar
+            ? "فكرة أو لحظة حلوة…"
+            : "A good thing, an idea…";
       })(),
       onClick: () => setReflecting(true),
     },
@@ -1153,37 +1165,102 @@ function DashboardPage() {
   );
   if (isEnabled("spirit")) strips.unshift({ dimension: "spirit", node: prayerRow });
 
-  function ActionBlock({ action, large }: { action: NextAction; large?: boolean }) {
+  const taskList =
+    !comingBack && isEnabled("do") && (focusRows.length || stuck || workload.minutes) ? (
+      <>
+        {" "}
+        {focusRows.length ? (
+          <div className="min-w-0">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-foreground">{t("Today's focus")}</h2>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setQuickTask(true)}>
+                {t("Add task")}
+              </Button>
+            </div>
+            <TodayFocus
+              rows={focusRows}
+              today={today}
+              onDone={(id) => finish.mutate(id)}
+              pendingId={finish.isPending ? (finish.variables ?? null) : null}
+            />
+          </div>
+        ) : null}
+        {stuck ? (
+          <div className="mt-5">
+            <StuckCard
+              key={stuck.task.id}
+              item={stuck}
+              onSnooze={() => {
+                snoozeForToday(stuck.task.id, today);
+                setSnoozed((count) => count + 1);
+              }}
+            />
+          </div>
+        ) : null}
+        {workload.minutes ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {[
+              `${t("Due today")}: ${workload.count} ${t(workload.count === 1 ? "task" : "tasks")} · ${t("about")} ${formatMinutes(workload.minutes)} ${t("estimated")}`,
+              workload.untimed ? `${workload.untimed} ${t("without a time")}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            {workload.over ? (
+              <>
+                {`. ${t("That's more than the")} ${formatMinutes(workload.leftMinutes)} ${t("left today.")} `}
+                <Link to="/tasks" search={{ filter: "today" }} className="underline">
+                  {t("Choose what moves")}
+                </Link>
+              </>
+            ) : null}
+          </p>
+        ) : null}
+      </>
+    ) : null;
+  function ActionBlock({ action }: { action: NextAction }) {
     const isStep = action.item.id !== action.parent.id;
+    const task = action.parent;
+    const project = task.project_id ? projectById.get(task.project_id) : null;
     return (
       <div className="min-w-0">
-        {isStep ? (
-          <p className="truncate text-xs text-muted-foreground">{t(action.parent.title)}</p>
+        {project ? (
+          <p className="mb-1 truncate text-sm text-muted-foreground" dir="auto">
+            {project.name}
+          </p>
         ) : null}
-        <p
-          className={`mt-1 break-words font-semibold text-foreground ${large ? "text-xl sm:text-3xl" : "text-base"}`}
-        >
-          {t(action.item.title)}
+        {isStep ? (
+          <p className="truncate text-xs text-muted-foreground">
+            <bdi>{action.parent.title}</bdi>
+          </p>
+        ) : null}
+        <p className="mt-1 text-[1.375rem] font-semibold leading-snug tracking-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl">
+          <bdi>{action.item.title}</bdi>
           {action.minutes ? (
-            <span className="ml-2 text-base font-normal text-muted-foreground">
+            <span className="ms-2 text-base font-normal text-muted-foreground">
               · {action.estimate}
             </span>
           ) : null}
         </p>
-        {(action.parent.postponed_count ?? 0) >= 3 ? (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("Moved")} {action.parent.postponed_count} times
-            {action.parent.original_due_date
-              ? ` since ${fmtDate(action.parent.original_due_date)}`
-              : ""}
-            .
+        {task.due_date ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {ar ? "الموعد" : "Due"} ·{" "}
+            {task.due_date === today ? t("Today") : fmtDate(task.due_date)}
+            {task.due_time ? <bdi> · {fmtSlot(task.due_time.slice(0, 5))}</bdi> : null}
           </p>
         ) : null}
-        <div className={`mt-4 flex flex-wrap gap-2 ${large ? "" : "gap-2"}`}>
+        <div className="mt-5 flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            size={large ? "lg" : "default"}
-            className={large ? "min-w-40" : ""}
+            className="h-11 flex-1"
+            onClick={() => setFocusTask({ id: action.item.id, title: action.item.title })}
+          >
+            <ScanLine className="size-4" aria-hidden="true" />
+            {t("Focus")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 flex-1"
             disabled={finish.isPending}
             onClick={() => finish.mutate(action.item.id)}
           >
@@ -1198,20 +1275,21 @@ function DashboardPage() {
                 type="button"
                 variant="outline"
                 size="icon"
-                className={large ? "size-10" : "size-9"}
-                aria-label="More for this task"
+                className="size-11"
+                aria-label={t("More for this task")}
               >
                 <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem
-                onSelect={() => setFocusTask({ id: action.item.id, title: action.item.title })}
-              >
-                Focus on it
-              </DropdownMenuItem>
+              {(task.postponed_count ?? 0) > 0 ? (
+                <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
+                  {ar ? "مرات التأجيل" : "Times moved"} · {task.postponed_count}
+                  {task.original_due_date ? " · " + fmtDate(task.original_due_date) : ""}
+                </p>
+              ) : null}
               <DropdownMenuItem onSelect={() => setShrinkTask(action.parent)}>
-                This feels hard
+                {t("This feels hard")}
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/tasks" hash={action.parent.id}>
@@ -1232,14 +1310,18 @@ function DashboardPage() {
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-sm text-muted-foreground">{fmtLongDate(new Date())}</p>
-              <h1 className="mt-1 text-2xl font-semibold leading-tight sm:text-[1.75rem] tracking-[-0.025em] text-foreground">
+              <h1 className="mt-1 break-words text-2xl font-semibold leading-tight sm:text-[1.75rem] tracking-[-0.025em] text-foreground">
                 {greeting()}
-                {firstName ? `, ${firstName}` : ""}
+                {firstName ? (
+                  <>
+                    {ar ? "، " : ", "}
+                    <bdi>{firstName}</bdi>
+                  </>
+                ) : null}
               </h1>
             </div>
-            {loading || comingBack ? null : <TodayRing segments={ringSegments} />}
           </div>
-          {loading || comingBack ? null : <TodayRingLegend segments={ringSegments} />}
+
           {!loading && isEnabled("spirit") ? <RamadanToday className="mt-4" /> : null}
         </header>
 
@@ -1250,7 +1332,7 @@ function DashboardPage() {
         ) : (
           // Phones: one column. Wide screens: the thing to do and the check-in on
           // the left, the snapshot and today's figures on the right.
-          <main className="flex min-w-0 flex-col gap-6 sm:gap-10 xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-10">
+          <div className="flex min-w-0 flex-col gap-5 sm:gap-7 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:items-start xl:gap-x-8">
             {/* Zone 1 — the one thing to do. */}
             {comingBack ? (
               <div className="min-w-0 xl:col-start-1 xl:row-start-1">
@@ -1273,25 +1355,31 @@ function DashboardPage() {
                 />
               </div>
             ) : isEnabled("do") ? (
-              <section className="min-w-0 xl:col-start-1 xl:row-start-1">
-                <Card className="system-card min-w-0 border-primary/30">
-                  <CardHeader>
-                    <SectionHeading
-                      title="Next action"
-                      detail={
-                        overdueTasks
-                          ? `${overdueTasks} open ${overdueTasks === 1 ? "task is" : "tasks are"} past their date.`
-                          : undefined
-                      }
-                    />
+              <section className="contents xl:block xl:min-w-0 xl:col-start-1 xl:row-start-1">
+                <Card className="system-card min-w-0 overflow-hidden border-primary/25 bg-gradient-to-br from-primary/[0.07] via-card to-card">
+                  <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 p-4 pb-2 sm:p-6 sm:pb-2">
+                    <h2 className="flex items-center gap-2 text-sm font-medium text-primary">
+                      <span aria-hidden="true" className="size-2 rounded-full bg-current" />
+                      {t("Next action")}
+                    </h2>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-10 gap-1 text-foreground"
+                      onClick={() => openQuick("capture")}
+                    >
+                      <Plus className="size-4" aria-hidden="true" />
+                      {t("Quick capture")}
+                    </Button>
                   </CardHeader>
-                  <CardContent>
+                  <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
                     {primary ? (
                       <div
                         key={primary.item.id}
                         className="animate-in fade-in slide-in-from-bottom-2 duration-300 ease-out"
                       >
-                        <ActionBlock action={primary} large />
+                        <ActionBlock action={primary} />
                         {capacity != null &&
                         primary.parent.energy != null &&
                         fitsEnergy(primary.parent, capacity) ? (
@@ -1306,135 +1394,92 @@ function DashboardPage() {
                           {t("No open tasks right now.")}
                         </p>
                         <Button type="button" onClick={() => setQuickTask(true)}>
-                          Add a task
+                          {t("Add a task")}
                         </Button>
                       </div>
                     )}
                   </CardContent>
                 </Card>
-
-                {stuck ? (
-                  <div className="mt-5">
-                    <StuckCard
-                      key={stuck.task.id}
-                      item={stuck}
-                      onSnooze={() => {
-                        snoozeForToday(stuck.task.id, today);
-                        setSnoozed((count) => count + 1);
-                      }}
-                    />
-                  </div>
-                ) : null}
-
-                {workload.minutes ? (
-                  <p className="mt-4 text-sm text-muted-foreground">
-                    {[
-                      `${t("Due today")}: ${workload.count} ${t(workload.count === 1 ? "task" : "tasks")} · ${t("about")} ${formatMinutes(workload.minutes)} ${t("estimated")}`,
-                      workload.untimed ? `${workload.untimed} ${t("without a time")}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    {workload.over ? (
-                      <>
-                        {`. ${t("That's more than the")} ${formatMinutes(workload.leftMinutes)} ${t("left today.")} `}
-                        <Link to="/tasks" search={{ filter: "today" }} className="underline">
-                          {t("Choose what moves")}
-                        </Link>
-                      </>
-                    ) : null}
-                  </p>
-                ) : null}
-
-                {focusRows.length ? (
-                  <div className="mt-8 min-w-0">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <h2 className="text-sm font-semibold text-foreground">
-                        {t("Today's focus")}
-                      </h2>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setQuickTask(true)}
-                      >
-                        Add task
-                      </Button>
-                    </div>
-                    <TodayFocus
-                      rows={focusRows}
-                      today={today}
-                      onDone={(id) => finish.mutate(id)}
-                      pendingId={finish.isPending ? (finish.variables ?? null) : null}
-                    />
-                  </div>
-                ) : null}
+                {taskList ? <div className="order-2 min-w-0 xl:mt-6">{taskList}</div> : null}
               </section>
             ) : null}
 
             {/* Log: one tile per thing you track, each showing where it stands. */}
-            <div className="min-w-0 xl:col-start-2 xl:row-start-1">
-              <TodayLog tiles={logTiles} />
+            <div className="contents xl:block xl:min-w-0 xl:col-start-2 xl:row-start-1">
+              <div className="order-1 min-w-0">
+                <TodayLog tiles={logTiles} />
+              </div>
+              <div className="order-3 min-w-0">
+                {/* From the evening: a way into closing the day. */}
+                {comingBack ? null : <CloseTheDayPrompt className="mt-6 min-w-0" />}
 
-              {/* From the evening: a way into closing the day. */}
-              {comingBack ? null : <CloseTheDayPrompt className="mt-6 min-w-0" />}
-
-              {/* People: a birthday soon, or a check-in whose rhythm came round. */}
-              <RelationshipsToday className="mt-8 min-w-0" />
-
-              {/* Everything else about today, folded away until you want it. */}
-              <details className="group mt-8 min-w-0 border-t border-border/60 pt-4">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
-                  <span>
-                    {t("More about today")}
-                    {quotaAlerts.length ? (
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        {quotaAlerts.length} {quotaAlerts.length === 1 ? "alert" : "alerts"}
-                      </span>
+                {/* Everything else about today, folded away until you want it. */}
+                <details className="group xl:mt-6 min-w-0 border-t border-border/60 pt-4">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+                    <span>
+                      {t("More about today")}
+                      {quotaAlerts.length ? (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          {quotaAlerts.length} {quotaAlerts.length === 1 ? "alert" : "alerts"}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="text-muted-foreground transition-transform duration-200 group-open:rotate-90"
+                    >
+                      ›
+                    </span>
+                  </summary>
+                  <div className="mt-3 min-w-0 space-y-6 text-sm">
+                    {!comingBack ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <TodayRingLegend segments={ringSegments} />
+                        <TodayRing segments={ringSegments} />
+                      </div>
                     ) : null}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="text-muted-foreground transition-transform duration-200 group-open:rotate-90"
-                  >
-                    ›
-                  </span>
-                </summary>
-                <div className="mt-3 min-w-0 space-y-6 text-sm">
-                  <div className="min-w-0 divide-y divide-border">
-                    {strips.map((strip, index) => (
-                      <div key={index} className="min-w-0 py-2 first:pt-0 last:pb-0">
-                        {strip.node}
-                      </div>
-                    ))}
+                    {overdueTasks && isEnabled("do") ? (
+                      <Link to="/tasks" className="block text-sm underline underline-offset-4">
+                        {ar ? "مهام فات موعدها" : "Past due"} · {overdueTasks}
+                      </Link>
+                    ) : null}
+                    <RelationshipsToday className="min-w-0" />
+                    <div className="min-w-0 divide-y divide-border">
+                      {strips.map((strip, index) => (
+                        <div key={index} className="min-w-0 py-2 first:pt-0 last:pb-0">
+                          {strip.node}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="min-w-0 text-xs text-muted-foreground">
+                      <h2 className="text-sm font-medium text-foreground">{t("Also this week")}</h2>
+                      {visibleComingUp.length ? (
+                        <div className="mt-1 divide-y divide-border/50">
+                          {visibleComingUp.slice(0, 6).map((item) => (
+                            <Link
+                              key={item.id}
+                              to={item.to}
+                              className="flex min-h-11 min-w-0 flex-col justify-center py-2"
+                            >
+                              <p className="truncate text-sm font-medium text-foreground/90">
+                                {item.title}
+                              </p>
+                              <p className="mt-0.5 truncate">{item.detail}</p>
+                            </Link>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1">{t("Nothing else this week.")}</p>
+                      )}
+                    </div>
+                    <DaySummary className="min-w-0" />
+                    <OnThisDay className="min-w-0" />
+                    <ReflectionNudge />
                   </div>
-                  <div className="min-w-0 text-xs text-muted-foreground">
-                    <h2 className="text-sm font-medium text-foreground">{t("Also this week")}</h2>
-                    {visibleComingUp.length ? (
-                      <div className="mt-1 divide-y divide-border/50">
-                        {visibleComingUp.slice(0, 6).map((item) => (
-                          <Link
-                            key={item.id}
-                            to={item.to}
-                            className="flex min-h-11 min-w-0 flex-col justify-center py-2"
-                          >
-                            <p className="truncate text-sm font-medium text-foreground/90">
-                              {item.title}
-                            </p>
-                            <p className="mt-0.5 truncate">{item.detail}</p>
-                          </Link>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="mt-1">{t("Nothing else this week.")}</p>
-                    )}
-                  </div>
-                  <DaySummary className="min-w-0" />
-                  <OnThisDay className="min-w-0" />
-                  <ReflectionNudge />
-                </div>
-              </details>
+                </details>
+              </div>
             </div>
-          </main>
+          </div>
         )}
       </div>
 
