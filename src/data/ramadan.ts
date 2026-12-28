@@ -114,6 +114,11 @@ export function ramadanInSight(month: RamadanMonth, today: string): boolean {
   return phase.kind !== "before" || phase.daysUntil <= BEFORE_DAYS;
 }
 
+/** Whether a date is one of the month's fasting days. */
+export function isRamadan(date: string, enabled: readonly string[] = []): boolean {
+  return ramadanPhase(ramadanMonth(date, enabled), date).kind === "during";
+}
+
 /** Every day of the month, in order. */
 export function ramadanDates(month: RamadanMonth): string[] {
   return Array.from({ length: month.days }, (_, index) => iso(addDays(noon(month.start), index)));

@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  MEALS,
+  mealsOn,
   createFood,
   createFoodLog,
   dayTotals,
@@ -42,7 +42,9 @@ import {
   type FoodLog,
 } from "@/data/food";
 import { foodCost, foodRecipe, mealPlanQuery } from "@/data/mealPlan";
+import { isRamadan, ramadanInSight, ramadanMonth } from "@/data/ramadan";
 import { isMissingTable } from "@/data/relationshipsApi";
+import { useModules } from "@/hooks/useModules";
 import { usePreferences } from "@/hooks/usePreferences";
 import { todayISO } from "@/lib/date";
 import { t } from "@/lib/i18n";
@@ -93,10 +95,19 @@ function FoodPage() {
   const logs = useQuery(foodLogsQuery());
   const plan = useQuery(mealPlanQuery());
   const { prefs } = usePreferences();
+  const { enabled } = useModules();
   const [tab, setTab] = useState<FoodTab>("today");
   const [recipeFor, setRecipeFor] = useState<Food | null>(null);
 
   const [date, setDate] = useState(todayISO());
+  const ramadan = isRamadan(date, enabled);
+  const meals = mealsOn(ramadan);
+  const today = todayISO();
+  const planRamadan = isRamadan(today, enabled)
+    ? "on"
+    : ramadanInSight(ramadanMonth(today, enabled), today)
+      ? "soon"
+      : null;
   const [meal, setMeal] = useState<string>("breakfast");
   const [pickFood, setPickFood] = useState<Food | null>(null);
   const [servings, setServings] = useState("1");
@@ -270,6 +281,7 @@ function FoodPage() {
               foods={foods.data ?? []}
               plan={plan.data ?? []}
               currency={prefs.currency ?? ""}
+              ramadan={planRamadan}
             />
           )
         ) : tab === "foods" ? (
@@ -308,6 +320,7 @@ function FoodPage() {
 
             <PlannedToday
               date={date}
+              ramadan={ramadan}
               foods={foods.data ?? []}
               plan={plan.data ?? []}
               logs={logs.data ?? []}
@@ -331,8 +344,9 @@ function FoodPage() {
                 />
               ) : (
                 <div className="space-y-5">
-                  {MEALS.filter((option) => dayLogs.some((log) => log.meal === option.value)).map(
-                    (option) => {
+                  {meals
+                    .filter((option) => dayLogs.some((log) => log.meal === option.value))
+                    .map((option) => {
                       const mealLogs = dayLogs.filter((log) => log.meal === option.value);
                       const mealTotals = dayTotals(mealLogs);
                       return (
@@ -381,8 +395,7 @@ function FoodPage() {
                           </ul>
                         </div>
                       );
-                    },
-                  )}
+                    })}
                   {dayLogs.some((log) => !log.meal) ? (
                     <div>
                       <h3 className="mb-2 text-sm font-medium">{t("No meal set")}</h3>
@@ -457,7 +470,7 @@ function FoodPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {MEALS.map((option) => (
+                  {meals.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {t(option.label)}
                     </SelectItem>
