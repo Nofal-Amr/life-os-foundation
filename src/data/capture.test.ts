@@ -268,6 +268,23 @@ describe("times given by a prayer", () => {
     expect(parseCapture("أذاكر بعد العصر", today)).toMatchObject({ noPrayerTimes: true });
   });
 
+  it("counts after taraweeh from Isha", () => {
+    // Isha is 19:45 here; taraweeh is taken as an hour and a half after it.
+    expect(near("أزور جدتي بعد التراويح")).toEqual(["أزور جدتي | 2026-10-08 | 21:15"]);
+    expect(near("بعد صلاة التراويح بنص ساعة جيم")).toEqual(["جيم | 2026-10-08 | 21:45"]);
+    expect(near("gym after taraweeh")).toEqual(["gym | 2026-10-08 | 21:15"]);
+    expect(near("أتوضى قبل التراويح")).toEqual(["أتوضى | 2026-10-08 | 19:25"]);
+    expect(near("درس الساعة 10 بعد التراويح")).toEqual(["درس | 2026-10-08 | 22:00"]);
+  });
+
+  it("reads after iftar as sunset in Ramadan, and breakfast otherwise", () => {
+    const ramadan = new Date(2027, 1, 10, 9);
+    expect(near("شاي بعد الفطار", ramadan)).toEqual(["شاي | 2027-02-10 | 18:50"]);
+    expect(near("شاي بعد الإفطار بساعة", ramadan)).toEqual(["شاي | 2027-02-10 | 19:30"]);
+    expect(near("walk before iftar", ramadan)).toEqual(["walk | 2027-02-10 | 18:10"]);
+    expect(near("الدوا بعد الفطار")).toEqual(["الدوا بعد الفطار | - | -"]);
+  });
+
   it("leaves words alone that only look like it", () => {
     expect(near("بعد بكرة اجتماع")).toEqual(["اجتماع | 2026-10-10 | -"]);
     expect(near("أكلمه بعد الجمعة")).toEqual(["أكلمه بعد الجمعة | 2026-10-09 | -"]);
