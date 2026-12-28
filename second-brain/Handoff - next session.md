@@ -10,6 +10,7 @@ updated: 2026-12-28
 - **Say it and it lands in the calendar**: the + box splits one sentence into several items, reads hours and days in Egyptian Arabic, asks morning or evening when unclear, and listens in Arabic (switch under the box). See Decisions.
 - **Tasks added two or three times**: a save whose answer was lost on a weak connection was sent again as a new row, and pressing Create again on Import a plan started from the top. New rows now carry their id from the first send (`withClientIds` in `src/lib/offline.ts`), and importing is safe to repeat (`src/data/planImport.ts`). Also new: undo a whole plan, Delete copies and Select tasks on the Tasks page, "Delete its tasks too" on projects and goals. The owner's existing copies are theirs to delete.
 - **My patterns** (Habits → My patterns): how often each habit was logged in the last 8 weeks, its quietest weekday, how often you came back the day after a day without it, and up to three ideas. `src/data/habitPatterns.ts`; needs two weeks of logs.
+- **Coming back after days away** (Today): one small thing instead of the pile, "Clear the old dates" with Undo. `src/data/comeback.ts`, see Decisions. The daily phone notification still lists what is due as before.
 - Not done: "from 5 to 7" keeps its words but sets no time; "every Sunday" sets the next Sunday only; long rambling speech is split by rules, not understood. The Android web-view apps need a new APK to get this. The microphone has not been tried on a real phone in Arabic.
 
 ## 2026-11-18, part 2
