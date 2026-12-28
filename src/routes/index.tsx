@@ -2,6 +2,10 @@ import { Link, createFileRoute, redirect } from "@tanstack/react-router";
 import { TryDemoButton } from "@/components/app/DemoBanner";
 import {
   ArrowRight,
+  Languages,
+  RotateCcw,
+  CalendarClock,
+  Orbit,
   BellRing,
   CheckSquare,
   CloudOff,
@@ -17,7 +21,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { currentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
+import { getLang, setLang, useT, t } from "@/lib/i18n";
+import { parseCaptures } from "@/data/capture";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -104,18 +109,82 @@ const PRINCIPLES = [
   },
 ] as const;
 
+const sectionsAr = {
+  today: [
+    "ابدأ بخطوة واحدة",
+    "شوف المهمة اللي تقدر تبدأها دلوقتي، وافتح مؤقت التركيز وقت ما تكون جاهز.",
+    "خطوتك التالية",
+    "خطة الأسبوع",
+    "المؤقت",
+  ],
+  do: [
+    "قسّم المهمة الكبيرة",
+    "وزّع الخطوات على أيام مختلفة واربط المهام بالمشروع اللي بتشتغل عليه.",
+    "خطوات صغيرة",
+    "المشاريع",
+    "الأهداف",
+  ],
+  money: [
+    "فاضل كام لحد القبض؟",
+    "سجّل مصاريفك وشوف المتبقي بعد الفواتير القادمة والمبلغ اللي حابب تحتفظ بيه.",
+    "المتاح",
+    "الحسابات",
+    "الفواتير",
+  ],
+  body: [
+    "صحتك من واقع تسجيلاتك",
+    "سجّل وجباتك ونومك ووزنك. تقدر كمان تربط بيانات الخطوات والنوم من Samsung Health على أندرويد.",
+    "الوجبات",
+    "النوم",
+    "سجل القياسات",
+  ],
+  spirit: [
+    "نظّم يومك حول الصلاة",
+    "شوف مواقيت الصلاة حسب موقعك وسجّل صلواتك واختار مواعيد التذكير.",
+    "المواقيت",
+    "التذكيرات",
+    "الأذكار",
+  ],
+};
+const principlesAr = [
+  ["من تسجيلاتك بس", "لو البيانات مش كفاية لرسم اتجاه واضح، هنقول لك كده."],
+  ["معاك من غير نت", "ارجع للصفحات المحفوظة على جهازك. التعديلات بتتزامن لما الاتصال يرجع."],
+  ["خصوصيتك", "تسجيلاتك الشخصية مرتبطة بحسابك. إنت بتختار إيه تشاركه في المساحات المشتركة."],
+  ["على مهلك", "مفيش عقوبة على الأيام اللي فاتتك. تقدر تختار وضع اللعب من الإعدادات."],
+];
+
 function Intro() {
+  useT();
+  const ar = getLang() === "ar";
   return (
     <div className="min-h-[100dvh] bg-background text-foreground">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 md:px-8">
-        <span className="text-base font-semibold tracking-tight">{t("Life OS")}</span>
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/auth">{t("Sign in")}</Link>
-        </Button>
+        <span
+          dir="ltr"
+          className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight"
+        >
+          <Orbit className="size-6 text-primary" aria-hidden="true" />
+          Life OS
+        </span>
+        <div className="flex items-center gap-1 sm:gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 gap-1.5 px-2"
+            lang={ar ? "en" : "ar"}
+            onClick={() => setLang(ar ? "en" : "ar")}
+          >
+            <Languages className="size-4" aria-hidden="true" />
+            {ar ? "English" : "العربية"}
+          </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/auth">{t("Sign in")}</Link>
+          </Button>
+        </div>
       </header>
 
       <main>
-        <Hero />
+        <Hero key={ar ? "ar" : "en"} />
         <Principles />
         <Everywhere />
         <Closing />
@@ -139,37 +208,110 @@ function Intro() {
   );
 }
 
+function CapturePreview() {
+  const ar = getLang() === "ar";
+  const example = ar
+    ? "بكرة اجتماع الساعة ٩ الصبح، صرفت ٥٠ مواصلات"
+    : "Meeting tomorrow at 9am, 50 transport";
+  const [line, setLine] = useState(example);
+  const items = parseCaptures(line);
+  return (
+    <section
+      aria-label={ar ? "تجربة التسجيل" : "Capture preview"}
+      className="relative min-w-0 rounded-[1.6rem] border border-primary/20 bg-card p-4 shadow-[0_18px_60px_-32px_var(--primary)] sm:p-6"
+    >
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h2 className="font-semibold">{t("Quick capture")}</h2>
+        <button
+          type="button"
+          onClick={() => setLine(example)}
+          className="inline-flex min-h-10 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <RotateCcw aria-hidden="true" className="size-3.5" />
+          {ar ? "رجّع المثال" : "Reset example"}
+        </button>
+      </div>
+      <textarea
+        aria-label={ar ? "جرّب جملة" : "Try a sentence"}
+        dir="auto"
+        maxLength={220}
+        rows={2}
+        value={line}
+        onChange={(e) => setLine(e.target.value)}
+        className="w-full resize-none rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-base leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      />
+      <ul aria-live="polite" className="min-h-32 divide-y divide-border/70">
+        {items.map((item, index) => {
+          const Icon = item.kind === "task" ? CalendarClock : Wallet;
+          const label = item.kind === "task" ? item.title : item.note;
+          const detail =
+            item.kind === "task"
+              ? [
+                  t("Task"),
+                  item.due,
+                  item.ask ? (ar ? "صباحًا أم مساءً؟" : "AM or PM?") : item.time,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : t(item.kind === "income" ? "Income" : "Spending") + " · " + item.amount;
+          return (
+            <li key={index} className="flex min-h-16 items-center gap-3 py-2">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <bdi className="block font-medium [overflow-wrap:anywhere]">{label}</bdi>
+                <span className="block text-sm text-muted-foreground">{detail}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 flex items-center gap-2 text-xs leading-relaxed text-muted-foreground">
+        <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+        {ar
+          ? "جرّب جملة من عندك. المعاينة دي مش بتتحفظ."
+          : "Edit the example to try it. This preview isn’t saved."}
+      </p>
+    </section>
+  );
+}
+
 function Hero() {
+  const ar = getLang() === "ar";
   const [active, setActive] = useState<(typeof SECTIONS)[number]["key"]>("today");
   const section = SECTIONS.find((item) => item.key === active)!;
 
+  const translated = sectionsAr[section.key];
   return (
-    <section className="mx-auto grid max-w-6xl gap-10 px-4 pb-20 pt-10 md:grid-cols-[1.05fr_1fr] md:items-center md:gap-14 md:px-8 md:pb-28 md:pt-16">
+    <section className="mx-auto grid max-w-6xl gap-8 px-4 pb-14 pt-6 md:grid-cols-[1.05fr_1fr] md:items-center md:gap-12 md:px-8 md:pb-20 md:pt-16">
       <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 ease-out">
-        <h1 className="text-4xl font-semibold leading-[1.05] tracking-[-0.035em] md:text-6xl">
-          {t("Your day, money, body and prayers in one calm place.")}
+        <h1 className="text-balance text-4xl font-semibold leading-[1.13] tracking-[-0.035em] rtl:leading-[1.45] rtl:tracking-normal md:text-6xl">
+          {ar ? "يومك يبدأ" : "Your day starts"}{" "}
+          <span className="text-primary">{ar ? "بخطوة واحدة." : "with one step."}</span>
         </h1>
         <p className="mt-5 max-w-[46ch] text-lg text-muted-foreground">
-          {t(
-            "A private personal system that only shows what you logged, and keeps working when you are offline.",
-          )}
+          {ar
+            ? "اكتب مواعيدك ومصاريفك بالمصري أو بالإنجليزي. راجع اللي فهمه Life OS، واختار إيه يتحفظ."
+            : "Type a plan or an expense in English or Egyptian Arabic. Check what Life OS picked up, then choose what to save."}
         </p>
-        <div className="mt-8 flex flex-wrap gap-3">
+        <div className="mt-6 flex flex-wrap gap-3">
           <Button asChild size="lg" className="px-6">
             <Link to="/auth" search={{ mode: "signup" } as never}>
               {t("Get started")}
-              <ArrowRight className="size-4" aria-hidden="true" />
+              <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" />
             </Link>
           </Button>
           <TryDemoButton />
         </div>
       </div>
 
+      <CapturePreview />
       {/* The five sections of the app. Pick one to see what it does. */}
-      <div className="stat-card animate-in fade-in slide-in-from-bottom-3 p-2 delay-100 duration-500 ease-out fill-mode-backwards">
+      <div className="min-w-0 rounded-2xl border border-border bg-card p-2 md:col-span-2">
         <div
           role="tablist"
-          aria-label="Sections of Life OS"
+          aria-label={t("Sections of Life OS")}
           className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
         >
           {SECTIONS.map(({ key, label, icon: Icon }) => {
@@ -189,7 +331,8 @@ function Hero() {
                   if (!step) return;
                   event.preventDefault();
                   const index = SECTIONS.findIndex((item) => item.key === key);
-                  const next = SECTIONS[(index + step + SECTIONS.length) % SECTIONS.length]!;
+                  const next =
+                    SECTIONS[(index + (ar ? -step : step) + SECTIONS.length) % SECTIONS.length]!;
                   setActive(next.key);
                   document.getElementById(`tab-${next.key}`)?.focus();
                 }}
@@ -205,7 +348,7 @@ function Hero() {
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />
-                {label}
+                {t(label)}
               </button>
             );
           })}
@@ -215,17 +358,21 @@ function Hero() {
           id="section-panel"
           role="tabpanel"
           aria-labelledby={`tab-${section.key}`}
-          className="min-h-[17rem] px-4 pb-5 pt-6 md:px-6"
+          className="px-4 pb-5 pt-6 md:px-6"
         >
           {/* Keyed so each section eases in when picked. */}
           <div
             key={section.key}
             className="animate-in fade-in slide-in-from-bottom-1 duration-200 ease-out"
           >
-            <h2 className="text-xl font-semibold tracking-[-0.015em]">{t(section.title)}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{section.body}</p>
+            <h2 className="text-xl font-semibold tracking-[-0.015em]">
+              {ar ? translated[0] : section.title}
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              {ar ? translated[1] : section.body}
+            </p>
             <ul className="mt-5 flex flex-wrap gap-2">
-              {section.points.map((point) => (
+              {(ar ? translated.slice(2) : section.points).map((point) => (
                 <li
                   key={point}
                   className="rounded-full border border-border bg-background px-3 py-1.5 text-sm"
@@ -249,13 +396,15 @@ function Principles() {
           {t("Built to be honest with you.")}
         </h2>
         <dl className="grid gap-x-10 gap-y-9 sm:grid-cols-2">
-          {PRINCIPLES.map(({ icon: Icon, title, body }) => (
+          {PRINCIPLES.map(({ icon: Icon, title, body }, index) => (
             <div key={title}>
               <dt className="flex items-center gap-2.5 font-medium">
                 <Icon className="size-[18px] text-primary" strokeWidth={1.75} aria-hidden="true" />
-                {title}
+                {getLang() === "ar" ? principlesAr[index]?.[0] : title}
               </dt>
-              <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</dd>
+              <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                {getLang() === "ar" ? principlesAr[index]?.[1] : body}
+              </dd>
             </div>
           ))}
         </dl>
