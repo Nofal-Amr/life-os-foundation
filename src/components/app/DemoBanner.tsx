@@ -1,7 +1,7 @@
 import { FlaskConical } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { t } from "@/lib/i18n";
+import { getLang, t } from "@/lib/i18n";
 import { exitDemo, isDemo, resetDemo, startDemo } from "@/lib/demo";
 
 /** Shown on every page in demo mode: what it is, and how to leave. */
@@ -15,15 +15,15 @@ export function DemoBanner() {
           className="truncate"
           title={t("Sample data, no account. Changes stay in this browser.")}
         >
-          {t("Demo")}
+          {getLang() === "ar" ? "تجربة" : "Demo"}
         </span>
       </span>
       <span className="flex shrink-0 gap-1">
         <Button type="button" size="sm" variant="ghost" className="h-7" onClick={resetDemo}>
-          {t("Reset demo")}
+          {getLang() === "ar" ? "إعادة التجربة" : "Reset demo"}
         </Button>
         <Button type="button" size="sm" variant="outline" className="h-7" onClick={exitDemo}>
-          {t("Exit demo")}
+          {getLang() === "ar" ? "خروج" : "Exit demo"}
         </Button>
       </span>
     </div>
@@ -35,7 +35,7 @@ export function TryDemoButton({ className }: { className?: string }) {
   return (
     <Button type="button" variant="outline" size="lg" className={className} onClick={startDemo}>
       <FlaskConical className="size-4" aria-hidden="true" />
-      {t("Try the demo")}
+      {getLang() === "ar" ? "جرّب بدون حساب" : "Try the demo"}
     </Button>
   );
 }
