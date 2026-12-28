@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { prayerTimesFor } from "@/lib/prayer";
 
-import { eveningOf, parseCapture, parseCaptures, type PrayerClock } from "./capture";
+import {
+  currencyConflict,
+  eveningOf,
+  parseCapture,
+  parseCaptures,
+  type PrayerClock,
+} from "./capture";
 
 // A Thursday.
 const today = new Date(2026, 9, 8, 10);
@@ -301,5 +307,46 @@ describe("times given by a prayer", () => {
       const due = new Date(`${day}T${item?.kind === "task" ? item.time : ""}:00`);
       expect(due.getTime() - cairo(day)!.asr.getTime()).toBe(20 * 60_000);
     }
+  });
+});
+
+describe("Egyptian quick capture", () => {
+  it.each([
+    "٣ بيضات",
+    "٢ لتر مياه",
+    "٢٥٠ جرام فراخ",
+    "٥٠ صفحة من الكتاب",
+    "٣ مجموعات ضغط",
+    "10 pushups",
+    "مياه لتر ٢",
+  ])("does not charge %s", (input) => {
+    expect(parseCapture(input, today)?.kind).toBe("task");
+  });
+  it("accepts explicit expenses", () => {
+    expect(parseCapture("دفعت ١٢٠ غدا", today)).toEqual({
+      kind: "spending",
+      amount: 120,
+      note: "غدا",
+    });
+    expect(parseCapture("صرفت ٥٠ مواصلات", today)).toEqual({
+      kind: "spending",
+      amount: 50,
+      note: "مواصلات",
+    });
+  });
+  it("checks account and display units before saving", () => {
+    expect(currencyConflict("دولار اشتراك", "EGP", "EGP")).toBe(true);
+    expect(currencyConflict("USD", "USD", "EGP")).toBe(true);
+    expect(currencyConflict("جنيه مواصلات", null, "EGP")).toBe(false);
+    expect(currencyConflict("دولار اشتراك", "USD", "USD")).toBe(false);
+  });
+  it("keeps the second linked appointment on the spoken day", () => {
+    expect(
+      parseCaptures("عندي دكتور بكرة الساعة 5 العصر وجيم الساعة 8 بالليل", today),
+    ).toMatchObject([
+      { due: "2026-10-09", time: "17:00" },
+      { due: "2026-10-09", time: "20:00" },
+    ]);
+    expect(parseCapture("بكرة الساعة 9ونص الصبح اجتماع", today)).toMatchObject({ time: "09:30" });
   });
 });
