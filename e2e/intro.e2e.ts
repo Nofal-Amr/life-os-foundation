@@ -16,7 +16,7 @@ test.describe("intro page (signed out)", () => {
     await page.goto("/");
 
     await expect(
-      page.getByRole("heading", { level: 1, name: /Your day, money, body and prayers/ }),
+      page.getByRole("heading", { level: 1, name: /Your day starts with one step/ }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Get started" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();

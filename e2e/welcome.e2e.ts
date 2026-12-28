@@ -1,0 +1,22 @@
+import { test, expect } from "@playwright/test";
+test("preview a sentence and switch to Arabic before sign-up", async ({ page }, info) => {
+  if (info.project.name === "phone") await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(page.getByText(/Spending · 50/)).toBeVisible();
+  await button("العربية").click();
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.getByText("مصروف · 50")).toBeVisible();
+  await page.getByRole("textbox").fill("صرفت ٧٠ مواصلات");
+  await expect(page.getByText("مصروف · 70")).toBeVisible();
+  await button("رجّع المثال").click();
+  await expect(page.getByText("مصروف · 50")).toBeVisible();
+  await page.getByRole("tab", { name: "المال" }).click();
+  await expect(page.getByText("فاضل كام لحد القبض؟")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.reload();
+  await expect(button("English")).toBeVisible();
+  await button("جرّب بدون حساب").click();
+  await expect(page).toHaveURL(/dashboard/);
+  await expect(page.getByRole("heading", { name: "الخطوة التالية" })).toBeVisible();
+});
