@@ -64,6 +64,8 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
     tasks: null,
     money: new Map(),
   });
+  /** Set at once on save, so a double tap can't save twice before the button is disabled. */
+  const saving = useRef(false);
   const voice = canListen();
   const account = (accounts.data ?? []).find((item) => item.active && item.type !== "credit");
 
@@ -173,12 +175,19 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
       refresh();
       toast.error(toError(error).message);
     },
+    onSettled: () => {
+      saving.current = false;
+    },
   });
 
   const submit = () => {
-    if (!chosen.length || save.isPending) return;
-    if (waiting) setAsked(true);
-    else save.mutate(chosen);
+    if (!chosen.length || saving.current) return;
+    if (waiting) {
+      setAsked(true);
+      return;
+    }
+    saving.current = true;
+    save.mutate(chosen);
   };
 
   const describe = (capture: Capture) => {

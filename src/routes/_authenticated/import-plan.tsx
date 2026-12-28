@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { Copy, FileUp, TriangleAlert } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -9,19 +9,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { goalKeys } from "@/data/goals";
-import { habitKeys } from "@/data/habits";
-import { noteKeys } from "@/data/notes";
+import { goalKeys, goalsQuery } from "@/data/goals";
+import { habitKeys, habitsQuery } from "@/data/habits";
+import { noteKeys, notesQuery } from "@/data/notes";
 import {
   allKeys,
+  findExisting,
   importPlan,
   planItems,
   toggleItem,
+  undoImport,
   type ImportResult,
   type PlanItem,
 } from "@/data/planImport";
-import { projectKeys } from "@/data/projects";
-import { taskKeys } from "@/data/tasks";
+import { projectKeys, projectsQuery } from "@/data/projects";
+import { taskKeys, tasksQuery } from "@/data/tasks";
 import { todayISO } from "@/lib/date";
 import { exactDate, needsStartDate, parsePlan } from "@/lib/planMarkdown";
 import { PLAN_PROMPTS, SAMPLE_CAREER_PLAN } from "@/lib/planPrompts";
@@ -52,6 +54,9 @@ const KIND_LABEL: Record<PlanItem["kind"], string> = {
   notes: "Note",
 };
 
+/** After creating, everything is "already here"; the list goes back to plain. */
+const NONE = new Map<string, string>();
+
 function ImportPlanPage() {
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
@@ -66,17 +71,61 @@ function ImportPlanPage() {
   const items = useMemo(() => planItems(plan, startDate), [plan, startDate]);
   const keys = useMemo(() => allKeys(items), [items]);
   const selected = useMemo(() => new Set(keys.filter((k) => !unticked.has(k))), [keys, unticked]);
-  const count = selected.size;
+
+  // What's here already, so the same plan never makes a second copy.
+  const goals = useQuery(goalsQuery());
+  const projects = useQuery(projectsQuery());
+  const tasks = useQuery(tasksQuery());
+  const habits = useQuery(habitsQuery());
+  const notes = useQuery(notesQuery());
+  const lists = [goals, projects, tasks, habits, notes];
+  const known = lists.every((list) => list.data);
+  const existing = useMemo(
+    () => ({
+      goals: goals.data ?? [],
+      projects: projects.data ?? [],
+      tasks: tasks.data ?? [],
+      habits: habits.data ?? [],
+      notes: notes.data ?? [],
+    }),
+    [goals.data, projects.data, tasks.data, habits.data, notes.data],
+  );
+  const found = useMemo(
+    () => findExisting(plan, usesStart ? startDate : null, existing),
+    [plan, usesStart, startDate, existing],
+  );
+  const count = [...selected].filter((key) => !found.has(key)).length;
+  const refresh = () =>
+    Promise.all(
+      [goalKeys.all, projectKeys.all, taskKeys.all, habitKeys.all, noteKeys.all].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
 
   const create = useMutation({
-    mutationFn: () => importPlan(plan, selected, usesStart ? startDate : null),
+    mutationFn: () => importPlan(plan, selected, usesStart ? startDate : null, existing),
     onSuccess: (result) => {
-      for (const key of [goalKeys.all, projectKeys.all, taskKeys.all, habitKeys.all, noteKeys.all])
-        void queryClient.invalidateQueries({ queryKey: key });
       setDone(result);
+      void refresh();
       toast.success("Plan imported.");
     },
+    // Part of it may be saved: read it back, so Create adds only the rest.
+    onError: async (error) => {
+      toast.error(toError(error).message, {
+        description: t("Press Create again to add the rest. Nothing is added twice."),
+      });
+      await refresh();
+    },
+  });
+
+  const undo = useMutation({
+    mutationFn: (made: ImportResult["made"]) => undoImport(made),
+    onSuccess: () => {
+      setDone(null);
+      toast.success(t("The whole plan is taken out."));
+    },
     onError: (error) => toast.error(toError(error).message),
+    onSettled: () => void refresh(),
   });
 
   async function copy(promptText: string) {
@@ -241,6 +290,7 @@ function ImportPlanPage() {
                   key={item.key}
                   item={item}
                   selected={selected}
+                  found={done ? NONE : found}
                   onToggle={toggle}
                   depth={0}
                 />
@@ -267,15 +317,28 @@ function ImportPlanPage() {
                     <Link to="/projects">{t("Open projects")}</Link>
                   </Button>
                 ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={undo.isPending}
+                  onClick={() => undo.mutate(done.made)}
+                >
+                  {t("Undo the whole plan")}
+                </Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setPlanText("")}>
                   Import another
                 </Button>
               </div>
             </div>
+          ) : hasPlan && !count && found.size ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              {t("Everything ticked here is in Life OS already.")}
+            </p>
           ) : hasPlan ? (
             <Button
               type="button"
-              disabled={!count || create.isPending || (usesStart && !startDate)}
+              disabled={!count || !known || create.isPending || (usesStart && !startDate)}
               onClick={() => create.mutate()}
             >
               {create.isPending ? "Creating…" : `Create ${count} ${count === 1 ? "item" : "items"}`}
@@ -303,29 +366,34 @@ function summary(result: ImportResult): string {
 function TreeRow({
   item,
   selected,
+  found,
   onToggle,
   depth,
 }: {
   item: PlanItem;
   selected: Set<string>;
+  /** Items already in Life OS: shown, but not made again. */
+  found: Map<string, string>;
   onToggle: (item: PlanItem) => void;
   depth: number;
 }) {
   const id = `plan-item-${item.key}`;
+  const here = found.has(item.key);
   return (
     <li>
       <label
         htmlFor={id}
         className={cn(
           "flex min-h-10 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-muted/50",
-          !selected.has(item.key) && "text-muted-foreground line-through",
+          !here && !selected.has(item.key) && "text-muted-foreground line-through",
         )}
         style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}
       >
         <input
           id={id}
           type="checkbox"
-          checked={selected.has(item.key)}
+          checked={here || selected.has(item.key)}
+          disabled={here}
           onChange={() => onToggle(item)}
           className="mt-0.5 size-4 shrink-0 accent-primary"
         />
@@ -337,6 +405,9 @@ function TreeRow({
           {item.detail ? (
             <span className="ml-2 text-xs text-muted-foreground">{item.detail}</span>
           ) : null}
+          {here ? (
+            <span className="ms-2 text-xs text-muted-foreground">{t("Already in Life OS")}</span>
+          ) : null}
         </span>
       </label>
       {item.children.length ? (
@@ -346,6 +417,7 @@ function TreeRow({
               key={child.key}
               item={child}
               selected={selected}
+              found={found}
               onToggle={onToggle}
               depth={depth + 1}
             />
