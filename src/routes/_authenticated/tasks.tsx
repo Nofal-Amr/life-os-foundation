@@ -78,7 +78,7 @@ import { usePreferences } from "@/hooks/usePreferences";
 import { todayISO } from "@/lib/date";
 import { PriorityBadge } from "@/components/app/PriorityBadge";
 import { taskStatusLabel, taskStatusTone } from "@/lib/semantics";
-import { t } from "@/lib/i18n";
+import { getLang, t } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_authenticated/tasks")({
   head: () => ({
@@ -427,27 +427,6 @@ function TasksPage() {
         actions={<Button onClick={openCreate}>{t("New task")}</Button>}
       />
 
-      {tasks.isLoading || tasks.error ? null : (
-        <GlanceSection>
-          {hasEnoughPoints(weekly) ? (
-            <WeeklyBars
-              title="Tasks completed per week"
-              icon={ListChecks}
-              badge="8 weeks"
-              rows={weekly}
-              series={[{ key: "total", label: "Tasks completed", total: weeklyTotal }]}
-              formatValue={(value) => String(Math.round(value))}
-              hero={{ value: String(weeklyTotal), caption: "completed in the last 8 weeks" }}
-              summary="Steps are not counted."
-            />
-          ) : (
-            <StatCard title="Tasks completed per week" icon={ListChecks}>
-              <NotEnoughData hint="Complete tasks in at least two different weeks." />
-            </StatCard>
-          )}
-        </GlanceSection>
-      )}
-
       <DuplicateTasks />
 
       <Tabs value={filter} onValueChange={(v) => setFilter(v as TaskFilter)} className="mb-6">
@@ -689,6 +668,37 @@ function TasksPage() {
             );
           })}
         </RowList>
+      )}
+
+      {tasks.isLoading || tasks.error ? null : (
+        <GlanceSection>
+          {hasEnoughPoints(weekly) ? (
+            <WeeklyBars
+              title={t("Tasks completed per week")}
+              icon={ListChecks}
+              badge={getLang() === "ar" ? "٨ أسابيع" : "8 weeks"}
+              rows={weekly}
+              series={[{ key: "total", label: t("Tasks completed"), total: weeklyTotal }]}
+              formatValue={(value) => String(Math.round(value))}
+              hero={{
+                value: String(weeklyTotal),
+                caption:
+                  getLang() === "ar"
+                    ? "مهمة مكتملة في آخر ٨ أسابيع"
+                    : "completed in the last 8 weeks",
+              }}
+              summary={
+                getLang() === "ar"
+                  ? "لا يشمل عدد المهام الخطوات الفرعية."
+                  : "Steps are not counted."
+              }
+            />
+          ) : (
+            <StatCard title={t("Tasks completed per week")} icon={ListChecks}>
+              <NotEnoughData hint={t("Complete tasks in at least two different weeks.")} />
+            </StatCard>
+          )}
+        </GlanceSection>
       )}
 
       <FormDialog

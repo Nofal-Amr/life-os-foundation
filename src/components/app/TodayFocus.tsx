@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Check, FolderKanban, Wallet } from "lucide-react";
 
+import { t } from "@/lib/i18n";
 import { PriorityBadge } from "@/components/app/PriorityBadge";
 import {
   FOCUS_GROUP_LABELS,
@@ -68,9 +69,9 @@ export function TodayFocus({
           .map(({ row }) => row);
         if (!list.length) return null;
         return (
-          <section key={group} aria-label={FOCUS_GROUP_LABELS[group]}>
+          <section key={group} aria-label={t(FOCUS_GROUP_LABELS[group])}>
             <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-              {FOCUS_GROUP_LABELS[group]}
+              {t(FOCUS_GROUP_LABELS[group])}
             </h3>
             <ul className="space-y-2">
               {list.map((row) => (
@@ -88,7 +89,7 @@ export function TodayFocus({
                   {row.kind === "task" ? (
                     <button
                       type="button"
-                      aria-label={`Done: ${row.title}`}
+                      aria-label={`${t("Done")}: ${row.title}`}
                       disabled={pendingId === row.doneId}
                       onClick={() => onDone(row.doneId)}
                       className="group mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border-2 border-border transition-[border-color,background-color,scale] duration-150 hover:border-primary active:scale-90 disabled:opacity-50"
@@ -117,7 +118,7 @@ export function TodayFocus({
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       {row.due ? (
                         <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums">
-                          {relativeDay(row.due, today)}
+                          {t(relativeDay(row.due, today))}
                           {row.kind === "task" && row.dueTime ? ` · ${row.dueTime}` : ""}
                         </span>
                       ) : null}
