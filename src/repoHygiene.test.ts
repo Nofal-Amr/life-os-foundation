@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /** Committed files matching the given paths or patterns. */
@@ -27,5 +28,15 @@ describe("repository hygiene", () => {
 
   it("has no committed executables", () => {
     expect(tracked("*.exe", "*.dll", "*.so", "*.dylib")).toEqual([]);
+  });
+
+  // On 5 Dec 2026 another project's app.js, sw.js and package.json were uploaded over this one's
+  // root, and every deploy failed until they were removed.
+  it("has no other project's files at the root", () => {
+    expect(tracked("app.js", "sw.js")).toEqual([]);
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    expect(scripts["build"]).toContain("vite build");
   });
 });
