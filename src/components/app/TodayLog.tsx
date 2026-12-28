@@ -11,7 +11,7 @@ export type LogTile = {
 } & ({ onClick: () => void; to?: never } | { to: string; hash?: string; onClick?: never });
 
 const tileClass =
-  "group flex min-h-[4.5rem] min-w-0 items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 text-left transition-[scale,background-color] duration-150 ease-out hover:bg-accent active:scale-[0.97]";
+  "group flex min-h-[4.5rem] min-w-0 items-center gap-2 rounded-2xl border border-border bg-card px-2.5 py-3 text-start sm:gap-3 sm:px-3.5 transition-[scale,background-color] duration-150 ease-out hover:bg-accent active:scale-[0.97]";
 
 /**
  * One row of things to log today, each showing where it stands and opening
@@ -36,7 +36,7 @@ export function TodayLog({ tiles }: { tiles: LogTile[] }) {
                 <span className="block truncate text-sm font-medium text-foreground">
                   {t(tile.label)}
                 </span>
-                <span className="block truncate text-xs tabular-nums text-muted-foreground">
+                <span className="block text-xs leading-snug [overflow-wrap:anywhere] tabular-nums text-muted-foreground">
                   {tile.detail}
                 </span>
               </span>
