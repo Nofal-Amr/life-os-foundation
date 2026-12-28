@@ -4,9 +4,23 @@
  * جيم الساعة 7" is two tasks at those hours. Plain rules, in English and
  * Egyptian Arabic, no guessing beyond what's said: the preview always shows
  * what will be saved, and an hour that could be morning or evening is asked.
+ * "بعد العصر" is an hour too: that day's own prayer time, a little after it.
  */
 import { addDays, nextDay, type Day } from "date-fns";
 import { format } from "@/lib/dates";
+import type { PrayerName } from "./spirit";
+
+/** The five prayer times of a date (yyyy-MM-dd), or null when there's no location to work them out. */
+export type PrayerClock = (isoDate: string) => Record<PrayerName, Date> | null;
+
+/** Minutes from the prayer: after it is positive, before it negative. */
+export type NearPrayer = { prayer: PrayerName; minutes: number };
+
+/**
+ * "After Asr" with no number: long enough to have prayed, and not on top of the
+ * prayer's own notification. "Before Maghrib" is the same, the other way.
+ */
+export const NEAR_PRAYER_MINUTES = 20;
 
 export type Capture =
   | { kind: "spending"; amount: number; note: string }
@@ -19,6 +33,10 @@ export type Capture =
       time?: string;
       /** The hour could be morning or evening: `time` is the morning one until the user picks. */
       ask?: true;
+      /** The time comes from this prayer on that day. */
+      near?: NearPrayer;
+      /** A prayer was said but its time isn't known here: the words stay in the title. */
+      noPrayerTimes?: true;
       /** Reads like thinking aloud, not a thing to do: left out unless the user adds it. */
       aside?: true;
     };
@@ -109,6 +127,30 @@ const PERIODS: Record<string, Period> = {
 };
 /** Period words that are never the thing itself (unlike "صلاة العصر"). */
 const PLAIN_PERIODS = new Set(["الصبح", "صباحا", "بالليل", "بليل", "ليلا", "مساء"]);
+const PRAYERS: Record<string, PrayerName> = {
+  الفجر: "fajr",
+  الضهر: "dhuhr",
+  الظهر: "dhuhr",
+  العصر: "asr",
+  المغرب: "maghrib",
+  العشا: "isha",
+  العشاء: "isha",
+  fajr: "fajr",
+  dhuhr: "dhuhr",
+  duhr: "dhuhr",
+  zuhr: "dhuhr",
+  asr: "asr",
+  maghrib: "maghrib",
+  isha: "isha",
+};
+/** What a prayer says about an hour beside it: "الساعة 5 بعد الضهر". */
+const PRAYER_PERIOD: Record<PrayerName, Period> = {
+  fajr: "am",
+  dhuhr: "noon",
+  asr: "pm",
+  maghrib: "pm",
+  isha: "night",
+};
 const TIME_MARKERS = new Set(["الساعه", "at", "@", "by"]);
 const BEFORE_TIME = new Set(["علي", "ع", "في", "من"]);
 
@@ -164,10 +206,100 @@ type Time = {
   exact: boolean;
   start: number;
   end: number;
+  /** Set when the time is a prayer's: `hour` and `minute` don't count then. */
+  near?: NearPrayer;
+  /** "بعد صلاة الجمعة": the day is said too. */
+  friday?: boolean;
 };
 
+type PrayerWords = { prayer: PrayerName; before: boolean; friday: boolean; end: number };
+
+/** "بعد العصر", "قبل صلاة المغرب", "وبعد العشا", "after asr". */
+function prayerAt(tokens: Token[], i: number): PrayerWords | null {
+  const side = /^(?:و?(بعد|قبل)|(after|before))$/.exec(tokens[i]?.n ?? "");
+  if (!side) return null;
+  const before = side[1] === "قبل" || side[2] === "before";
+  let at = i + 1;
+  const named = ["صلاه", "اذان"].includes(tokens[at]?.n ?? "");
+  if (named) at += 1;
+  const word = tokens[at]?.n ?? "";
+  // "بعد الجمعة" is after the day; only "بعد صلاة الجمعة" is after the prayer.
+  if (named && word === "الجمعه") return { prayer: "dhuhr", before, friday: true, end: at + 1 };
+  const prayer = PRAYERS[word];
+  return prayer ? { prayer, before, friday: false, end: at + 1 } : null;
+}
+
+const MINUTES = /^(دقيقه|دقايق|دقائق|min|mins|minutes?)$/;
+
+/** How far from the prayer: "بساعة ونص", "بنص ساعة", "ب 10 دقايق", "بشوية", "على طول". */
+function distanceAt(tokens: Token[], i: number): { minutes: number; end: number } | null {
+  const word = tokens[i]?.n ?? "";
+  const next = tokens[i + 1]?.n ?? "";
+  if (word === "بشويه") return { minutes: NEAR_PRAYER_MINUTES, end: i + 1 };
+  if (word === "علطول") return { minutes: 0, end: i + 1 };
+  if (word === "علي" && next === "طول") return { minutes: 0, end: i + 2 };
+  if (word === "بساعه" || word === "بساعتين") {
+    const hours = word === "بساعه" ? 60 : 120;
+    return next in FRACTIONS
+      ? { minutes: hours + FRACTIONS[next]!, end: i + 2 }
+      : { minutes: hours, end: i + 1 };
+  }
+  const part = { بنص: 30, بربع: 15, بتلت: 20 }[word];
+  if (part && next === "ساعه") return { minutes: part, end: i + 2 };
+  const joined = /^ب(\d{1,3}|\p{L}+)$/u.exec(word);
+  const at = word === "ب" ? i + 1 : i;
+  const count = word === "ب" ? next : (joined?.[1] ?? "");
+  const minutes = /^\d{1,3}$/.test(count)
+    ? Number(count)
+    : ({ خمس: 5, عشر: 10 }[count] ?? HOURS[count]);
+  if (minutes && MINUTES.test(tokens[at + 1]?.n ?? "")) return { minutes, end: at + 2 };
+  return null;
+}
+
+/** "30 minutes after asr", "an hour before maghrib": the distance said first. */
+function distanceBefore(tokens: Token[], i: number): { minutes: number; end: number } | null {
+  const word = tokens[i]?.n ?? "";
+  const next = tokens[i + 1]?.n ?? "";
+  if (/^\d{1,3}$/.test(word) && MINUTES.test(next)) return { minutes: Number(word), end: i + 2 };
+  if ((word === "an" || word === "1") && next === "hour") return { minutes: 60, end: i + 2 };
+  if (word === "half" && next === "an" && tokens[i + 2]?.n === "hour")
+    return { minutes: 30, end: i + 3 };
+  return null;
+}
+
+/** A time given by a prayer, starting at `i`. */
+function nearPrayerAt(tokens: Token[], i: number): Time | null {
+  const early = distanceBefore(tokens, i);
+  // Only English says the distance first; "10 دقايق بعد العصر" is how long it takes.
+  const lead = early && /^(after|before)$/.test(tokens[early.end]?.n ?? "") ? early : null;
+  const said = prayerAt(tokens, lead?.end ?? i);
+  if (!said) return null;
+  const period = PRAYER_PERIOD[said.prayer];
+  // "بعد العصر الساعة 5": the hour is the time, the prayer only says which half of the day.
+  if (!said.friday && !lead && TIME_MARKERS.has(tokens[said.end]?.n ?? "")) {
+    const clock = clockAt(tokens, said.end);
+    if (clock) return { ...clock, period: clock.period ?? period, start: i };
+  }
+  const distance = lead ? null : distanceAt(tokens, said.end);
+  let end = distance?.end ?? said.end;
+  // "بعد العصر قبل المغرب" is one time, not two.
+  if (!said.before && /^(قبل|before)$/.test(tokens[end]?.n ?? ""))
+    end = prayerAt(tokens, end)?.end ?? end;
+  const minutes = (lead ?? distance)?.minutes ?? NEAR_PRAYER_MINUTES;
+  return {
+    hour: 0,
+    minute: 0,
+    period: null,
+    exact: false,
+    start: i,
+    end,
+    near: { prayer: said.prayer, minutes: said.before ? -minutes : minutes },
+    ...(said.friday ? { friday: true } : {}),
+  };
+}
+
 /** An hour starting at `i`: "الساعة 5 ونص العصر", "at 5", "5:30pm", "7 الصبح". */
-function timeAt(tokens: Token[], i: number): Time | null {
+function clockAt(tokens: Token[], i: number): Time | null {
   let at = i;
   if (BEFORE_TIME.has(tokens[at]?.n ?? "") && tokens[at + 1]?.n === "الساعه") at += 1;
   const marked = TIME_MARKERS.has(tokens[at]?.n ?? "");
@@ -216,10 +348,20 @@ function timeAt(tokens: Token[], i: number): Time | null {
     period = "night";
     end += 2;
   }
+  if (!period) {
+    const said = prayerAt(tokens, end);
+    // "الساعة 5 بعد الضهر". With no "الساعة", only the afternoon is said this way.
+    if (said && !said.friday && (marked || clock || (said.prayer === "dhuhr" && !said.before))) {
+      period = PRAYER_PERIOD[said.prayer];
+      end = said.end;
+    }
+  }
   // A bare number is only an hour when something says so.
   if (!marked && !clock && !period) return null;
   return { hour, minute, period, exact, start: i, end };
 }
+
+const timeAt = (tokens: Token[], i: number) => clockAt(tokens, i) ?? nearPrayerAt(tokens, i);
 
 function findTimes(tokens: Token[]): Time[] {
   const found: Time[] = [];
@@ -282,7 +424,7 @@ function takeDay(tokens: Token[], today: Date) {
     const bareEnglishName = tokens[i]!.n in EN_DAYS;
     if (!arabic && !atEnd && (!atStart || bareEnglishName)) continue;
     const before = tokens[i - 1]?.n ?? "";
-    const partOfName = ["every", "كل", "صلاه", "خطبه"].includes(before);
+    const partOfName = ["every", "كل", "صلاه", "خطبه", "بعد", "قبل"].includes(before);
     const rest = [...tokens.slice(0, day.start), ...tokens.slice(day.end)];
     const strip = (atStart || atEnd) && !partOfName && rest.length > 0;
     return { day, rest: strip ? rest : tokens, leads: atStart };
@@ -328,6 +470,8 @@ function splitClause(tokens: Token[], today: Date): Token[][] {
         if (index > 0) cuts.add(time.start);
         return;
       }
+      // "أذاكر بعد العصر وبعد المغرب أكلم ماما": this one opens the item after it.
+      if (time.near && cuts.has(time.start)) return;
       let end = time.end;
       const trailing = end < tokens.length ? dayAt(tokens, end, today) : null;
       if (trailing) end = trailing.end;
@@ -398,13 +542,17 @@ function readItem(
   tokens: Token[],
   now: Date,
   inherited: Date | null,
+  prayers: PrayerClock | null,
 ): { capture: Capture | null; leadingDay: Date | null } {
   const text = words(tokens);
   const money = (value: Token[]) => readMoney(words(value));
   const range = RANGE.test(tokens.map((token) => token.n).join(" "));
-  const time = range ? undefined : findTimes(tokens)[0];
+  const said = range ? undefined : findTimes(tokens)[0];
+  // With no prayer times here, "بعد العصر" stays in the words and no hour is made up.
+  const noPrayerTimes = !!said?.near && !prayers?.(iso(now));
+  const time = noPrayerTimes ? undefined : said;
 
-  if (!time && !range) {
+  if (!said && !range) {
     const spent = money(tokens);
     if (spent) return { capture: spent, leadingDay: null };
   }
@@ -421,12 +569,24 @@ function readItem(
     rest = [...tokens.slice(0, start), ...tokens.slice(time.end)];
   }
   const { day, rest: titleTokens, leads } = takeDay(rest, now);
+  const friday = time?.friday ? (now.getDay() === 5 ? now : nextDay(now, 5)) : null;
   if (day?.tonight && !period) period = "night";
 
   let due = day?.date ?? inherited;
   let clock: string | undefined;
   let ask = false;
-  if (time) {
+  if (time?.near) {
+    const near = time.near;
+    const at = (date: Date) => {
+      const prayer = prayers!(iso(date))![near.prayer];
+      return new Date(prayer.getTime() + near.minutes * 60_000);
+    };
+    let when = at(day?.date ?? friday ?? inherited ?? now);
+    // Said after it has gone by, with no day: the next one.
+    if (when <= now && !day && !inherited) when = at(addDays(friday ?? now, friday ? 7 : 1));
+    due = when;
+    clock = clockTime(when.getHours(), when.getMinutes());
+  } else if (time) {
     const base = due ?? now;
     const at = (option: { hour: number; nextDay: boolean }) => {
       const date = addDays(base, option.nextDay ? 1 : 0);
@@ -451,7 +611,7 @@ function readItem(
 
   const title = words(titleTokens).replace(/^[\s.:-]+|[\s.:-]+$/g, "") || text;
   const aside =
-    !time && !day && THINKING.test(tokens[0]?.n ?? "") && !tokens.some((x) => INTENT.test(x.n));
+    !said && !day && THINKING.test(tokens[0]?.n ?? "") && !tokens.some((x) => INTENT.test(x.n));
   return {
     capture: title
       ? {
@@ -460,6 +620,8 @@ function readItem(
           due: due ? iso(due) : null,
           ...(clock ? { time: clock } : {}),
           ...(ask ? { ask: true as const } : {}),
+          ...(time?.near ? { near: time.near } : {}),
+          ...(noPrayerTimes ? { noPrayerTimes: true as const } : {}),
           ...(aside ? { aside: true as const } : {}),
         }
       : null,
@@ -472,7 +634,11 @@ function readItem(
 const clean = (input: string) => plainDigits(input).trim();
 
 /** Everything in what was typed or said, in order. */
-export function parseCaptures(input: string, now = new Date()): Capture[] {
+export function parseCaptures(
+  input: string,
+  now = new Date(),
+  prayers: PrayerClock | null = null,
+): Capture[] {
   const clauses = clean(input)
     // A comma between digits is a decimal ("12,5"), not a list.
     .split(/\s*(?:[،؛;\n]|,(?!\d)|[.!?؟](?=\s))\s*/)
@@ -486,7 +652,7 @@ export function parseCaptures(input: string, now = new Date()): Capture[] {
         tokens = tokens.slice(1);
       if (items.length) tokens = dropAnd(tokens);
       if (!tokens.length || (tokens.length === 1 && FILLER.test(tokens[0]!.n))) continue;
-      const { capture, leadingDay } = readItem(tokens, now, inherited);
+      const { capture, leadingDay } = readItem(tokens, now, inherited, prayers);
       if (!capture) continue;
       // "بكرة مذاكرة الساعة 5، جيم الساعة 7": the opening day covers what follows.
       if (leadingDay) inherited = leadingDay;
@@ -497,9 +663,13 @@ export function parseCaptures(input: string, now = new Date()): Capture[] {
 }
 
 /** The whole line as one item, however many it could be. */
-export function parseCapture(input: string, now = new Date()): Capture | null {
+export function parseCapture(
+  input: string,
+  now = new Date(),
+  prayers: PrayerClock | null = null,
+): Capture | null {
   const tokens = tokenize(clean(input));
-  return tokens.length ? readItem(tokens, now, null).capture : null;
+  return tokens.length ? readItem(tokens, now, null, prayers).capture : null;
 }
 
 /** The evening reading of an hour that was asked about. */

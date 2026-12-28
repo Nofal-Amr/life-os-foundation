@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { eveningOf, parseCapture, parseCaptures } from "./capture";
+import { prayerTimesFor } from "@/lib/prayer";
+
+import { eveningOf, parseCapture, parseCaptures, type PrayerClock } from "./capture";
 
 // A Thursday.
 const today = new Date(2026, 9, 8, 10);
@@ -184,5 +186,103 @@ describe("several things in one sentence", () => {
       title: "buy milk, eggs",
       due: null,
     });
+  });
+});
+
+describe("times given by a prayer", () => {
+  // The same hours every day, to read the answers easily.
+  const prayers: PrayerClock = (date) => {
+    const at = (time: string) => new Date(`${date}T${time}:00`);
+    return {
+      fajr: at("04:30"),
+      dhuhr: at("12:45"),
+      asr: at("16:00"),
+      maghrib: at("18:30"),
+      isha: at("19:45"),
+    };
+  };
+  const near = (text: string, now = today, clock: PrayerClock | null = prayers) =>
+    parseCaptures(text, now, clock).map((item) =>
+      item.kind === "task"
+        ? [item.title, item.due ?? "-", item.time ?? "-", ...(item.ask ? ["?"] : [])].join(" | ")
+        : `${item.kind} ${item.amount} ${item.note}`,
+    );
+
+  it("puts it a little after or before that prayer", () => {
+    expect(near("أذاكر بعد العصر")).toEqual(["أذاكر | 2026-10-08 | 16:20"]);
+    expect(near("بعد العصر أذاكر")).toEqual(["أذاكر | 2026-10-08 | 16:20"]);
+    expect(near("أسلم التقرير قبل المغرب")).toEqual(["أسلم التقرير | 2026-10-08 | 18:10"]);
+    expect(near("أكلم ماما بعد صلاة العشاء")).toEqual(["أكلم ماما | 2026-10-08 | 20:05"]);
+    expect(near("study after asr")).toEqual(["study | 2026-10-08 | 16:20"]);
+    expect(parseCapture("أذاكر بعد العصر", today, prayers)).toMatchObject({
+      near: { prayer: "asr", minutes: 20 },
+    });
+  });
+
+  it("keeps the distance that was said", () => {
+    expect(near("جيم بعد المغرب بساعة")).toEqual(["جيم | 2026-10-08 | 19:30"]);
+    expect(near("جيم بعد المغرب بساعة ونص")).toEqual(["جيم | 2026-10-08 | 20:00"]);
+    expect(near("جيم قبل المغرب بنص ساعة")).toEqual(["جيم | 2026-10-08 | 18:00"]);
+    expect(near("جيم بعد العصر ب ١٠ دقايق")).toEqual(["جيم | 2026-10-08 | 16:10"]);
+    expect(near("جيم بعد العصر بعشر دقايق")).toEqual(["جيم | 2026-10-08 | 16:10"]);
+    expect(near("جيم بعد العصر على طول")).toEqual(["جيم | 2026-10-08 | 16:00"]);
+    expect(near("gym 30 minutes after maghrib")).toEqual(["gym | 2026-10-08 | 19:00"]);
+    // How long it takes isn't how far from the prayer.
+    expect(near("مشي 10 دقايق بعد العصر")).toEqual(["مشي 10 دقايق | 2026-10-08 | 16:20"]);
+  });
+
+  it("takes the day that was said, or the next time it comes", () => {
+    expect(near("بكرة بعد الفجر أقرا")).toEqual(["أقرا | 2026-10-09 | 04:50"]);
+    expect(near("كلم ماما يوم السبت بعد العصر")).toEqual(["كلم ماما | 2026-10-10 | 16:20"]);
+    // At 10 pm, today's Asr has gone by.
+    expect(near("أذاكر بعد العصر", new Date(2026, 9, 8, 22))).toEqual([
+      "أذاكر | 2026-10-09 | 16:20",
+    ]);
+    expect(near("غدا العيلة بعد صلاة الجمعة")).toEqual(["غدا العيلة | 2026-10-09 | 13:05"]);
+  });
+
+  it("splits a sentence with several of them", () => {
+    const two = ["أذاكر | 2026-10-08 | 16:20", "أكلم ماما | 2026-10-08 | 18:50"];
+    expect(near("بعد العصر أذاكر وبعد المغرب أكلم ماما")).toEqual(two);
+    expect(near("أذاكر بعد العصر وأكلم ماما بعد المغرب")).toEqual(two);
+    expect(near("أذاكر بعد العصر وبعد المغرب أكلم ماما")).toEqual(two);
+    expect(near("بكرة بعد العصر أذاكر، بعد المغرب جيم، 120 غدا")).toEqual([
+      "أذاكر | 2026-10-09 | 16:20",
+      "جيم | 2026-10-09 | 18:50",
+      "spending 120 غدا",
+    ]);
+  });
+
+  it("lets a clock hour win, with the prayer saying which half of the day", () => {
+    expect(near("اجتماع بكرة الساعة 5 بعد الضهر")).toEqual(["اجتماع | 2026-10-09 | 17:00"]);
+    expect(near("اجتماع بكرة 5 بعد الضهر")).toEqual(["اجتماع | 2026-10-09 | 17:00"]);
+    expect(near("بكرة بعد العصر الساعة 5 اجتماع")).toEqual(["اجتماع | 2026-10-09 | 17:00"]);
+  });
+
+  it("makes no hour up when prayer times aren't known", () => {
+    expect(near("أذاكر بعد العصر", today, null)).toEqual(["أذاكر بعد العصر | - | -"]);
+    expect(near("أذاكر بعد العصر وأكلم ماما بكرة", today, () => null)).toEqual([
+      "أذاكر بعد العصر | - | -",
+      "أكلم ماما | 2026-10-09 | -",
+    ]);
+    expect(parseCapture("أذاكر بعد العصر", today)).toMatchObject({ noPrayerTimes: true });
+  });
+
+  it("leaves words alone that only look like it", () => {
+    expect(near("بعد بكرة اجتماع")).toEqual(["اجتماع | 2026-10-10 | -"]);
+    expect(near("أكلمه بعد الجمعة")).toEqual(["أكلمه بعد الجمعة | 2026-10-09 | -"]);
+    expect(near("بعد الشغل أنام")).toEqual(["بعد الشغل أنام | - | -"]);
+    expect(near("صلاة العصر في المسجد")).toEqual(["صلاة العصر في المسجد | - | -"]);
+  });
+
+  it("follows the real prayer time of each day", () => {
+    const cairo: PrayerClock = (date) =>
+      prayerTimesFor(30.0444, 31.2357, "Egyptian", "shafi", date);
+    for (const now of [new Date(2026, 9, 8, 0, 1), new Date(2027, 1, 10, 0, 1)]) {
+      const item = parseCapture("أذاكر بعد العصر", now, cairo);
+      const day = item?.kind === "task" ? item.due! : "";
+      const due = new Date(`${day}T${item?.kind === "task" ? item.time : ""}:00`);
+      expect(due.getTime() - cairo(day)!.asr.getTime()).toBe(20 * 60_000);
+    }
   });
 });

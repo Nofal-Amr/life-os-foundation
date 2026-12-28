@@ -15,12 +15,21 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { eveningOf, parseCapture, parseCaptures, type Capture } from "@/data/capture";
+import {
+  eveningOf,
+  NEAR_PRAYER_MINUTES,
+  parseCapture,
+  parseCaptures,
+  type Capture,
+  type PrayerClock,
+} from "@/data/capture";
 import { accountsQuery, createTransaction, deleteTransaction, financeKeys } from "@/data/finance";
+import { prayerLabel, prayerSettingsQuery } from "@/data/spirit";
 import { createTasks, deleteTask, taskKeys } from "@/data/tasks";
 import { usePreferences } from "@/hooks/usePreferences";
 import { todayISO } from "@/lib/date";
 import { getLang, t } from "@/lib/i18n";
+import { prayerTimesFor } from "@/lib/prayer";
 import { canListen, listen } from "@/lib/native";
 import { toError } from "@/lib/supabase-helpers";
 import { cn } from "@/lib/utils";
@@ -53,6 +62,7 @@ const NO_CHOICES: Choices = { left: {}, evening: {}, one: false };
 export function CaptureBox({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
   const accounts = useQuery(accountsQuery());
+  const prayerSettings = useQuery(prayerSettingsQuery()).data;
   const { fmtMoney, fmtDate, fmtSlot } = usePreferences();
   const [text, setTextState] = useState("");
   const [choices, setChoices] = useState<Choices>(NO_CHOICES);
@@ -76,8 +86,21 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
     written.current = { tasks: null, money: new Map() };
   };
 
-  const split = parseCaptures(text);
-  const whole = choices.one ? parseCapture(text) : null;
+  // "بعد العصر" is read from that day's own prayer times, the ones Spirit shows.
+  const prayers: PrayerClock = (date) => {
+    if (prayerSettings?.latitude == null || prayerSettings.longitude == null) return null;
+    const times = prayerTimesFor(
+      Number(prayerSettings.latitude),
+      Number(prayerSettings.longitude),
+      prayerSettings.calc_method,
+      prayerSettings.asr_school,
+      date,
+    );
+    return Number.isNaN(times.fajr.getTime()) || Number.isNaN(times.isha.getTime()) ? null : times;
+  };
+  const now = new Date();
+  const split = parseCaptures(text, now, prayers);
+  const whole = choices.one ? parseCapture(text, now, prayers) : null;
   const items = (whole ? [whole] : split).map((capture, index) => {
     const aside = capture.kind === "task" && !!capture.aside && split.length > 1;
     const evening = choices.evening[index];
@@ -192,9 +215,27 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
 
   const describe = (capture: Capture) => {
     if (capture.kind === "task") {
+      if (capture.noPrayerTimes)
+        return {
+          icon: CheckSquare,
+          title: capture.title,
+          detail: t("No hour yet: set your location in Settings to use prayer times"),
+        };
+      const near = capture.near;
       const when = [
         capture.due ? fmtDate(capture.due) : null,
         capture.time ? fmtSlot(capture.time) : null,
+        near
+          ? [
+              near.minutes && Math.abs(near.minutes) !== NEAR_PRAYER_MINUTES
+                ? `${Math.abs(near.minutes)} ${t("min")}`
+                : null,
+              t(near.minutes < 0 ? "before" : "after"),
+              prayerLabel(near.prayer, capture.due),
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : null,
       ].filter(Boolean);
       return {
         icon: capture.time ? CalendarClock : CheckSquare,

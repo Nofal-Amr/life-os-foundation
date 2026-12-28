@@ -2652,6 +2652,10 @@ export const AR: Record<string, string> = {
   "Keep as one": "اتركها واحدة",
   "Microphone language": "لغة الميكروفون",
   "In the calendar": "في التقويم",
+  after: "بعد",
+  before: "قبل",
+  "No hour yet: set your location in Settings to use prayer times":
+    "بلا ساعة بعد: حدّد موقعك في الإعدادات لاستخدام مواقيت الصلاة",
   "Add an account in Money first.": "أضف حسابًا في المال أولًا.",
   "Voice input isn't available here.": "الإدخال الصوتي غير متاح هنا.",
   "Task added.": "أُضيفت المهمة.",
