@@ -177,7 +177,7 @@ export function QuickAdd() {
                     className="stat-card flex min-h-20 flex-col items-center justify-center gap-2 px-2 py-4 text-sm font-medium transition-[scale,background-color] duration-150 ease-out hover:bg-accent active:scale-[0.97] animate-in fade-in slide-in-from-bottom-2 fill-mode-backwards duration-300"
                   >
                     <Icon className="size-6 text-primary" aria-hidden="true" />
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
             </div>
