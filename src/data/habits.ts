@@ -45,6 +45,20 @@ export const habitLogsQuery = () =>
       ) as HabitLog[],
   });
 
+/** Every log from a day on, for the patterns (the usual list stops at 500 rows). */
+export const habitLogsSinceQuery = (from: string) =>
+  queryOptions({
+    queryKey: [...habitKeys.logs, "since", from] as const,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("habit_logs")
+          .select("*")
+          .gte("log_date", from)
+          .order("log_date", { ascending: false }),
+      ) as HabitLog[],
+  });
+
 export async function createHabit(input: HabitInput) {
   const user_id = await currentUserId();
   return unwrap(
