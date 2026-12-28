@@ -160,3 +160,6 @@ The owner put this before other features: when you've been away, one small step 
 - Nothing is moved by itself. "Clear the old dates" takes the date off the ticked tasks (repeating ones go to their next turn), with Undo. Urgent and high ones start unticked.
 - No "you missed N" and no count of days away.
 - Kept on the device (`lifeos:visits`), so no database change.
+
+## Prayers as the clock for what you say (2026-12-28)
+Chosen by the owner after a branding, a marketing and a design view on the flood of planners: build "after Asr" before anything else. A prayer gives a time; it is never a score. "After" and "before" mean 20 minutes unless said (Claude's choice, easy to change: `NEAR_PRAYER_MINUTES` in `src/data/capture.ts`).
