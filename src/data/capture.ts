@@ -8,6 +8,7 @@
  */
 import { addDays, nextDay, type Day } from "date-fns";
 import { format } from "@/lib/dates";
+import { ramadanMonth, ramadanPhase } from "./ramadan";
 import type { PrayerName } from "./spirit";
 
 /** The five prayer times of a date (yyyy-MM-dd), or null when there's no location to work them out. */
@@ -127,6 +128,15 @@ const PERIODS: Record<string, Period> = {
 };
 /** Period words that are never the thing itself (unlike "صلاة العصر"). */
 const PLAIN_PERIODS = new Set(["الصبح", "صباحا", "بالليل", "بليل", "ليلا", "مساء"]);
+/** "الفطار" is sunset in Ramadan and breakfast the rest of the year (see `readTokens`). */
+const IFTAR = "<iftar>";
+const IFTAR_WORDS = new Set(["الفطار", "الافطار", "iftar"]);
+const TARAWEEH = new Set(["التراويح", "taraweeh", "tarawih"]);
+/**
+ * "After taraweeh" has no time of its own: mosques differ. It's counted from
+ * Isha, and the preview says so ("90 min after Isha") before anything is saved.
+ */
+export const TARAWEEH_MINUTES = 90;
 const PRAYERS: Record<string, PrayerName> = {
   الفجر: "fajr",
   الضهر: "dhuhr",
@@ -142,6 +152,10 @@ const PRAYERS: Record<string, PrayerName> = {
   asr: "asr",
   maghrib: "maghrib",
   isha: "isha",
+  [IFTAR]: "maghrib",
+  التراويح: "isha",
+  taraweeh: "isha",
+  tarawih: "isha",
 };
 /** What a prayer says about an hour beside it: "الساعة 5 بعد الضهر". */
 const PRAYER_PERIOD: Record<PrayerName, Period> = {
@@ -212,7 +226,14 @@ type Time = {
   friday?: boolean;
 };
 
-type PrayerWords = { prayer: PrayerName; before: boolean; friday: boolean; end: number };
+type PrayerWords = {
+  prayer: PrayerName;
+  before: boolean;
+  friday: boolean;
+  end: number;
+  /** Minutes the prayer itself takes, when "after" is counted from an earlier one. */
+  lasts?: number;
+};
 
 /** "بعد العصر", "قبل صلاة المغرب", "وبعد العشا", "after asr". */
 function prayerAt(tokens: Token[], i: number): PrayerWords | null {
@@ -226,7 +247,9 @@ function prayerAt(tokens: Token[], i: number): PrayerWords | null {
   // "بعد الجمعة" is after the day; only "بعد صلاة الجمعة" is after the prayer.
   if (named && word === "الجمعه") return { prayer: "dhuhr", before, friday: true, end: at + 1 };
   const prayer = PRAYERS[word];
-  return prayer ? { prayer, before, friday: false, end: at + 1 } : null;
+  if (!prayer) return null;
+  const lasts = !before && TARAWEEH.has(word) ? { lasts: TARAWEEH_MINUTES } : {};
+  return { prayer, before, friday: false, end: at + 1, ...lasts };
 }
 
 const MINUTES = /^(دقيقه|دقايق|دقائق|min|mins|minutes?)$/;
@@ -285,7 +308,9 @@ function nearPrayerAt(tokens: Token[], i: number): Time | null {
   // "بعد العصر قبل المغرب" is one time, not two.
   if (!said.before && /^(قبل|before)$/.test(tokens[end]?.n ?? ""))
     end = prayerAt(tokens, end)?.end ?? end;
-  const minutes = (lead ?? distance)?.minutes ?? NEAR_PRAYER_MINUTES;
+  const minutes = said.lasts
+    ? said.lasts + ((lead ?? distance)?.minutes ?? 0)
+    : ((lead ?? distance)?.minutes ?? NEAR_PRAYER_MINUTES);
   return {
     hour: 0,
     minute: 0,
@@ -633,6 +658,16 @@ function readItem(
 
 const clean = (input: string) => plainDigits(input).trim();
 
+/** The words, with "after iftar" read as after sunset while Ramadan is on. */
+function readTokens(text: string, now: Date): Token[] {
+  const tokens = tokenize(text);
+  if (!tokens.some((token) => IFTAR_WORDS.has(token.n))) return tokens;
+  const today = iso(now);
+  const phase = ramadanPhase(ramadanMonth(today), today);
+  if (phase.kind === "after" || (phase.kind === "before" && phase.daysUntil > 1)) return tokens;
+  return tokens.map((token) => (IFTAR_WORDS.has(token.n) ? { ...token, n: IFTAR } : token));
+}
+
 /** Everything in what was typed or said, in order. */
 export function parseCaptures(
   input: string,
@@ -646,7 +681,7 @@ export function parseCaptures(
   const items: Capture[] = [];
   let inherited: Date | null = null;
   for (const clause of clauses) {
-    for (const part of splitClause(tokenize(clause), now)) {
+    for (const part of splitClause(readTokens(clause, now), now)) {
       let tokens = part;
       while (tokens.length > 1 && (FILLER.test(tokens[0]!.n) || THEN.has(tokens[0]!.n)))
         tokens = tokens.slice(1);
@@ -668,7 +703,7 @@ export function parseCapture(
   now = new Date(),
   prayers: PrayerClock | null = null,
 ): Capture | null {
-  const tokens = tokenize(clean(input));
+  const tokens = readTokens(clean(input), now);
   return tokens.length ? readItem(tokens, now, null, prayers).capture : null;
 }
 
