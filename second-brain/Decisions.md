@@ -174,3 +174,7 @@ Asked for by the owner: a Ramadan tab inside Spirit with suhoor, tahajjud and th
 - "بعد التراويح" is 90 minutes after Isha, and the preview says so. "بعد الفطار" is after sunset in Ramadan only; the rest of the year it can mean breakfast, so it stays in the words.
 - Ingredients (name, amount, cost for one serving) are lines at the top of a food's recipe text, so there is no new column. When all of them have a cost, their sum becomes the food's cost. Food → Plan → Shopping list adds up the shown week.
 - An unticked day is just empty, never "missed". The Quran pace is plain arithmetic and says nothing once it passes two juz a day.
+
+## 2026-12-28: a new Android app, in Flutter
+
+The owner asked for a brand new app from scratch, not a web app, with nearly everything Life OS has and not a small hand-me-down version, and chose Flutter over Kotlin. This replaces "Kotlin, not Flutter" of 2026-11-12. It lives in `mobile/app`, installs beside the older apps (`app.lifeos.next`) and signs in to the same account. Parts are added in order; what it has and lacks is in `mobile/app/README.md`. Its rules (reading a sentence, prayer times, money until payday) are ports of `src/data`, tested with the website's own examples, so a rule changes in both places.

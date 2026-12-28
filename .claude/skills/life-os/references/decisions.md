@@ -8,7 +8,7 @@ The full record is in `second-brain/Decisions.md` and the memory notes. This is 
 - **Reflect:** good, hard, grateful, idea and note, one line at a time. Good, hard and grateful lines go into that day's review. Ideas and notes go to Notes, tagged.
 - **The competitive benchmark is mandatory in every audit.** See SKILL.md section 3.
 - **Prayer wake-up alarm** in the phone's Clock app. It is not a replacement for the adhan; adhan sounds are postponed.
-- **Native app:** stay on Kotlin rather than Flutter. The native app is paused until the web design is approved.
+- **Native app:** stay on Kotlin rather than Flutter. The native app is paused until the web design is approved. (Replaced on 2026-12-28: the new app is Flutter, in `mobile/app`.)
 - **Never paywall or advertise worship.**
 - **The master spec is a list of future features, not a restart.**
 

@@ -22,7 +22,8 @@ Claude session in this repo picks them up. `AGENTS.md` points other AI tools her
 | Website                              | `src/` (React, TanStack Start)                                             | Every merge into `main` deploys to https://lifeos0.vercel.app (Vercel).                              |
 | Database                             | Supabase project `albrfuugjiimogrtepql`; changes in `supabase/migrations/` | You apply each migration yourself (below). Nothing applies automatically.                            |
 | Old Android app (`app.lifeos`)       | `mobile/android/` (Java, shows the website)                                | Build an APK and install it. It carries **a copy** of the website, so rebuild after website changes. |
-| Native Android app (`app.lifeos.kt`) | `mobile/native/` (Kotlin)                                                  | Paused until the web design is approved.                                                             |
+| New Android app (`app.lifeos.next`)  | `mobile/app/` (Flutter)                                                    | GitHub builds it on every merge and puts it on the `flutter-latest` release page.                    |
+| Kotlin Android app (`app.lifeos.kt`) | `mobile/native/`                                                           | Paused. The Flutter app replaces it.                                                                 |
 | Watch                                | `mobile/wear/`                                                             | Build an APK.                                                                                        |
 
 ## Making a change (the loop)

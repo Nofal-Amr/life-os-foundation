@@ -1,0 +1,71 @@
+name: lifeos
+description: "Life OS for Android: one calm, honest day."
+publish_to: none
+
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+  cupertino_icons: ^1.0.8
+  sqflite: ^2.4.8
+  path: ^1.9.1
+  provider: ^6.1.6
+  http: ^1.7.0
+  shared_preferences: ^2.5.6
+  flutter_secure_storage: ^11.2.0
+  intl: ^0.20.3
+  uuid: ^4.7.0
+  flutter_local_notifications: ^23.2.0
+  timezone: ^0.11.2
+  speech_to_text: ^7.5.0
+  url_launcher: ^6.3.3
+  app_links: ^7.2.2
+  geolocator: ^14.2.0
+  adhan_dart: ^2.0.2
+  flutter_localizations:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.8
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/azkar.json
+  fonts:
+    - family: Hanken
+      fonts:
+        - asset: assets/fonts/HankenGrotesk-400.ttf
+          weight: 400
+        - asset: assets/fonts/HankenGrotesk-500.ttf
+          weight: 500
+        - asset: assets/fonts/HankenGrotesk-600.ttf
+          weight: 600
+        - asset: assets/fonts/HankenGrotesk-700.ttf
+          weight: 700
+    - family: NotoArabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic-400.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansArabic-500.ttf
+          weight: 500
+        - asset: assets/fonts/NotoSansArabic-600.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSansArabic-700.ttf
+          weight: 700
+    - family: Naskh
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic-400.ttf
+          weight: 400
+        - asset: assets/fonts/NotoNaskhArabic-600.ttf
+          weight: 600

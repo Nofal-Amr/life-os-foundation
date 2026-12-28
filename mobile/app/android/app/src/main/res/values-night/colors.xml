@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's own page colour, so opening it doesn't flash. -->
+    <color name="page">#0E1014</color>
+</resources>
