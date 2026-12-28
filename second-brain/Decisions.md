@@ -171,3 +171,7 @@ Asked for by the owner: a Ramadan tab inside Spirit with suhoor, tahajjud and th
 - Fasting, taraweeh, tahajjud and Quran are ordinary habits, made the first time each is ticked (`description` marks them), so there is no database change. A habit you already have under the same name is used instead. After the month the tab offers to rest the ones it made.
 - Dates are Umm al-Qura's, correctable by a day each way and to 29 or 30 days. The correction and the page in the Quran sit in `enabled_modules` as `ramadan:<hijri year>:…`.
 - An unticked day is just empty, never "missed". The Quran pace is plain arithmetic and says nothing once it passes two juz a day.
+
+## 2026-12-28: a new Android app, in Flutter
+
+The owner asked for a brand new app from scratch, not a web app, with nearly everything Life OS has and not a small hand-me-down version, and chose Flutter over Kotlin. This replaces "Kotlin, not Flutter" of 2026-11-12. It lives in `mobile/app`, installs beside the older apps (`app.lifeos.next`) and signs in to the same account. Parts are added in order; what it has and lacks is in `mobile/app/README.md`. Its rules (reading a sentence, prayer times, money until payday) are ports of `src/data`, tested with the website's own examples, so a rule changes in both places.

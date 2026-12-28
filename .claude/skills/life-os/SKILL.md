@@ -86,7 +86,7 @@ The brief is `docs/research/competitive-benchmark-brief.md`. The past results ar
 `references/decisions.md` lists them with dates. The ones most likely to matter:
 
 - **The master spec is a roadmap of future features,** not a restart of phases.
-- **Ship the website first.** The native Kotlin app (`mobile/native`) is paused until the owner approves the web design. Stay with Kotlin, not Flutter. Decide on iPhone later, between Kotlin Multiplatform and React Native.
+- **Ship the website first.** The new Android app is written in Flutter, in `mobile/app` (owner's decision, 2026-12-28; it replaces "Kotlin, not Flutter"). It should end up with nearly everything the website has, made for the phone. The Kotlin app (`mobile/native`) stays paused.
 - **Prayer wake-up alarm:**
   - One tap beside a prayer (mainly Fajr, also Shurooq and the others) sets an alarm in the phone's own Clock app, N minutes before the prayer (a slider, default 10).
   - It is a **wake-up aid, not a replacement for the adhan**. Adhan sounds are only postponed.
