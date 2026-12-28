@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MEALS,
+  RAMADAN_MEALS,
   createFood,
   createFoodLog,
   foodKeys,
@@ -35,21 +36,35 @@ import { FoodThumb } from "@/components/app/food/FoodThumb";
 import {
   addPlanItems,
   clearPlan,
+  logMealOf,
   deletePlanItem,
   foodCost,
+  foodRecipe,
   mealPlanKey,
   parseFoodMarkdown,
   planFor,
+  planMeals,
+  planOf,
   planRowsFrom,
   planTotals,
   type MealPlanItem,
+  type PlanWeek,
 } from "@/data/mealPlan";
+import {
+  ingredientsCost,
+  readRecipe,
+  shoppingList,
+  shoppingText,
+  writeRecipe,
+  type Ingredient,
+} from "@/data/ingredients";
 import { t } from "@/lib/i18n";
 import { toError } from "@/lib/supabase-helpers";
 import { cn } from "@/lib/utils";
 
 const round = (value: number) => Math.round(value * 10) / 10;
-const mealLabel = (meal: string) => t(MEALS.find((item) => item.value === meal)?.label ?? meal);
+const mealLabel = (meal: string) =>
+  t([...MEALS, ...RAMADAN_MEALS].find((item) => item.value === meal)?.label ?? meal);
 const servingsLabel = (servings: number) =>
   `${round(Number(servings))} ${Number(servings) === 1 ? t("serving") : t("servings")}`;
 
@@ -64,22 +79,25 @@ export function PlannedToday({
   foods,
   plan,
   logs,
+  ramadan = false,
 }: {
   date: string;
+  /** The date is in Ramadan, so its own week is the one shown. */
+  ramadan?: boolean;
   foods: Food[];
   plan: MealPlanItem[];
   logs: FoodLog[];
 }) {
   const queryClient = useQueryClient();
   const weekday = new Date(`${date}T12:00:00`).getDay();
-  const items = planFor(plan, weekday);
+  const items = planFor(planOf(plan, ramadan ? "ramadan" : "usual"), weekday);
   const byId = new Map(foods.map((food) => [food.id, food]));
   const dayLogs = logs.filter((log) => log.log_date === date);
   const ate = useMutation({
     mutationFn: (item: MealPlanItem) => {
       const food = byId.get(item.food_id);
       if (!food) throw new Error(t("That food is no longer in your library."));
-      return createFoodLog(logFromFood(food, Number(item.servings), date, item.meal));
+      return createFoodLog(logFromFood(food, Number(item.servings), date, logMealOf(item.meal)));
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: foodKeys.logs });
@@ -104,7 +122,7 @@ export function PlannedToday({
           const food = byId.get(item.food_id);
           if (!food) return null;
           const done = dayLogs.some(
-            (log) => log.food_id === item.food_id && log.meal === item.meal,
+            (log) => log.food_id === item.food_id && log.meal === logMealOf(item.meal),
           );
           return (
             <li key={item.id} className="flex min-w-0 items-center justify-between gap-3">
@@ -145,18 +163,25 @@ export function PlannedToday({
 
 export function FoodPlanTab({
   foods,
-  plan,
+  plan: everything,
   currency,
+  ramadan = null,
 }: {
+  /** Ramadan is near ("soon") or on, so its week can be planned; null hides it. */
+  ramadan?: "soon" | "on" | null;
   foods: Food[];
   plan: MealPlanItem[];
   currency: string;
 }) {
   const queryClient = useQueryClient();
   const [weekday, setWeekday] = useState(new Date().getDay());
+  const [chosenWeek, setWeek] = useState<PlanWeek>(ramadan === "on" ? "ramadan" : "usual");
+  const shown: PlanWeek = ramadan ? chosenWeek : "usual";
+  const plan = planOf(everything, shown);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [shopping, setShopping] = useState(false);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: mealPlanKey });
   const remove = useMutation({
     mutationFn: deletePlanItem,
@@ -190,6 +215,28 @@ export function FoodPlanTab({
         </Button>
       </div>
 
+      {ramadan ? (
+        <div className="flex gap-2" role="radiogroup" aria-label={t("Which week")}>
+          {(["usual", "ramadan"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={shown === value}
+              onClick={() => setWeek(value)}
+              className={cn(
+                "min-h-10 rounded-full border px-4 text-sm font-medium transition-colors",
+                shown === value
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border text-muted-foreground",
+              )}
+            >
+              {t(value === "ramadan" ? "Ramadan week" : "Usual week")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-secondary p-1" role="tablist">
         {WEEKDAY_SHORT.map((label, index) => (
           <button
@@ -210,7 +257,7 @@ export function FoodPlanTab({
 
       {items.length ? (
         <section className="stat-card space-y-4 p-4">
-          {MEALS.map((meal) => {
+          {planMeals(shown).map((meal) => {
             const rows = items.filter((item) => item.meal === meal.value);
             if (!rows.length) return null;
             return (
@@ -275,9 +322,14 @@ export function FoodPlanTab({
             {`${t("The whole week")}: ${Math.round(week.calories).toLocaleString()} kcal`}
             {week.cost ? ` · ${money(week.cost)}` : ""}
           </span>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setClearing(true)}>
-            {t("Clear the plan")}
-          </Button>
+          <span className="flex gap-1">
+            <Button type="button" size="sm" variant="outline" onClick={() => setShopping(true)}>
+              {t("Shopping list")}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setClearing(true)}>
+              {t("Clear the plan")}
+            </Button>
+          </span>
         </div>
       ) : null}
 
@@ -286,9 +338,17 @@ export function FoodPlanTab({
         onOpenChange={setAdding}
         foods={foods}
         weekday={weekday}
+        week={shown}
         onSaved={refresh}
       />
-      <ImportFoodDialog open={importing} onOpenChange={setImporting} plan={plan} />
+      <ImportFoodDialog open={importing} onOpenChange={setImporting} plan={everything} />
+      <ShoppingDialog
+        open={shopping}
+        onOpenChange={setShopping}
+        plan={plan}
+        foods={foods}
+        currency={currency}
+      />
       <ConfirmDialog
         open={clearing}
         onOpenChange={setClearing}
@@ -314,8 +374,10 @@ function AddPlanDialog({
   onOpenChange,
   foods,
   weekday,
+  week,
   onSaved,
 }: {
+  week: PlanWeek;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   foods: Food[];
@@ -323,7 +385,9 @@ function AddPlanDialog({
   onSaved: () => void;
 }) {
   const [foodId, setFoodId] = useState("");
-  const [meal, setMeal] = useState<string>("breakfast");
+  const meals = planMeals(week);
+  const [picked, setMeal] = useState<string>("");
+  const meal = meals.find((item) => item.value === picked)?.value ?? meals[0]!.value;
   const [servings, setServings] = useState("1");
   const [days, setDays] = useState<number[]>([]);
   const chosenDays = days.length ? days : [weekday];
@@ -381,7 +445,7 @@ function AddPlanDialog({
             value={meal}
             onChange={(event) => setMeal(event.target.value)}
           >
-            {MEALS.map((option) => (
+            {meals.map((option) => (
               <option key={option.value} value={option.value}>
                 {t(option.label)}
               </option>
@@ -439,7 +503,10 @@ const EXAMPLE = `# Foods
 ## Oat bowl
 Serving: 1 bowl
 Calories: 350 · Protein: 15 · Carbs: 50 · Fat: 8
-Cost: 25
+Ingredients:
+- Oats | 50 g | 8
+- Milk | 200 ml | 6
+- Banana | 1 | 5
 Recipe:
 1. Warm the milk.
 2. Stir in the oats and a banana.
@@ -449,7 +516,11 @@ Recipe:
 - Breakfast: Oat bowl
 - Lunch: Chicken breast, cooked x2
 ## Every day
-- Snack: Banana`;
+- Snack: Banana
+
+# Ramadan
+- Suhoor: Oat bowl
+- Iftar: Chicken breast, cooked x2`;
 
 /**
  * Foods (with recipe and cost) and a weekly menu from a Markdown file. Foods
@@ -488,7 +559,11 @@ export function ImportFoodDialog({
       }
       const fresh = await queryClient.fetchQuery({ ...foodsQuery(), staleTime: 0 });
       const { rows, missing } = planRowsFrom(parsed.plan, fresh);
-      if (replace && rows.length) await clearPlan(plan);
+      // Replacing the Ramadan week leaves the usual one alone, and the other way round.
+      if (replace)
+        for (const week of ["usual", "ramadan"] as const)
+          if (rows.some((row) => planOf([row as MealPlanItem], week).length))
+            await clearPlan(planOf(plan, week));
       await addPlanItems(rows);
       return { foods: parsed.foods.length, rows: rows.length, missing };
     },
@@ -567,7 +642,105 @@ export function ImportFoodDialog({
   );
 }
 
+/* ----------------------------------------------------------- shopping */
+
+/** What the shown week needs, added up from the ingredients on each food. */
+function ShoppingDialog({
+  open,
+  onOpenChange,
+  plan,
+  foods,
+  currency,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  plan: MealPlanItem[];
+  foods: Food[];
+  currency: string;
+}) {
+  if (!open) return null;
+  const list = shoppingList(plan, foods);
+  const partial = list.lines.some((line) => line.partial);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(shoppingText(list));
+      toast.success(t("Copied."));
+    } catch {
+      toast.error(t("Couldn't copy it here."));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("Shopping list")}</DialogTitle>
+          <DialogDescription>
+            {t("What the whole week needs, from the ingredients on your foods.")}
+          </DialogDescription>
+        </DialogHeader>
+        {list.lines.length ? (
+          <ul className="divide-y divide-border text-sm">
+            {list.lines.map((line) => (
+              <li key={line.name} className="flex items-baseline justify-between gap-3 py-2">
+                <span className="min-w-0">
+                  <span className="font-medium">{line.name}</span>{" "}
+                  <span className="tabular-nums text-muted-foreground">
+                    {line.amounts.join(" + ")}
+                  </span>
+                </span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">
+                  {line.cost == null ? "" : `${round(line.cost)} ${currency}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t("No ingredients yet. Add them to a food under Foods, Recipe and cost.")}
+          </p>
+        )}
+        {list.cost ? (
+          <p className="text-sm tabular-nums">
+            {`${t("Rough cost")}: ${Math.round(list.cost).toLocaleString()} ${currency}`}
+            {partial ? (
+              <span className="text-muted-foreground">
+                {` · ${t("some ingredients have no cost yet")}`}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
+        {list.lines.length && list.without.length ? (
+          <p className="text-xs text-muted-foreground">
+            {`${t("No ingredients written for")}: ${list.without.join(", ")}`}
+          </p>
+        ) : null}
+        {list.lines.length ? (
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => void copy()}>
+              {t("Copy the list")}
+            </Button>
+          </DialogFooter>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /* ------------------------------------------------------ recipe & cost */
+
+type IngredientRow = { name: string; amount: string; cost: string };
+
+const toRows = (items: Ingredient[]): IngredientRow[] =>
+  items.map((item) => ({ ...item, cost: item.cost == null ? "" : String(item.cost) }));
+
+const fromRows = (rows: IngredientRow[]): Ingredient[] =>
+  rows
+    .filter((row) => row.name.trim())
+    .map((row) => ({
+      name: row.name.trim(),
+      amount: row.amount.trim(),
+      cost: row.cost.trim() === "" ? null : Number(row.cost),
+    }));
 
 export function RecipeDialog({
   food,
@@ -581,20 +754,37 @@ export function RecipeDialog({
   const queryClient = useQueryClient();
   const [recipe, setRecipe] = useState<string | null>(null);
   const [cost, setCost] = useState<string | null>(null);
-  const shownRecipe = recipe ?? (food as (Food & { recipe?: string | null }) | null)?.recipe ?? "";
-  const shownCost = cost ?? (food && foodCost(food) != null ? String(foodCost(food)) : "");
+  const [edited, setRows] = useState<IngredientRow[] | null>(null);
+  const stored = readRecipe(food ? foodRecipe(food) : null);
+  const shownRecipe = recipe ?? stored.method;
+  const rows = edited ?? toRows(stored.ingredients);
+  const sum = ingredientsCost(fromRows(rows));
+  // Once the ingredients are changed and all have a cost, their sum is the cost.
+  const saved = food && foodCost(food) != null ? String(foodCost(food)) : "";
+  const shownCost = cost ?? (edited && sum != null && !Number.isNaN(sum) ? String(sum) : saved);
+  const setRow = (index: number, patch: Partial<IngredientRow>) =>
+    setRows(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  const reset = () => {
+    setRecipe(null);
+    setCost(null);
+    setRows(null);
+  };
   const save = useMutation({
     mutationFn: () => {
       if (!food) throw new Error(t("Choose a food."));
       const value = shownCost.trim() === "" ? null : Number(shownCost);
       if (value != null && !(value >= 0)) throw new Error(t("Enter the cost as a number."));
-      return updateFood(food.id, { recipe: shownRecipe.trim() || null, cost: value });
+      const ingredients = fromRows(rows);
+      if (ingredients.some((item) => item.cost != null && !(item.cost >= 0)))
+        throw new Error(t("Enter the cost as a number."));
+      const text = writeRecipe(ingredients, shownRecipe);
+      if (text.length > 8000) throw new Error(t("That recipe is too long to save."));
+      return updateFood(food.id, { recipe: text || null, cost: value });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: foodKeys.foods });
       toast.success(t("Saved."));
-      setRecipe(null);
-      setCost(null);
+      reset();
       onOpenChange(false);
     },
     onError: (error: unknown) => toast.error(toError(error).message),
@@ -604,10 +794,7 @@ export function RecipeDialog({
     <FormDialog
       open={!!food}
       onOpenChange={(open) => {
-        if (!open) {
-          setRecipe(null);
-          setCost(null);
-        }
+        if (!open) reset();
         onOpenChange(open);
       }}
       title={food ? food.name : t("Recipe and cost")}
@@ -615,12 +802,59 @@ export function RecipeDialog({
       pending={save.isPending}
       onSubmit={() => save.mutate()}
     >
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">{t("Ingredients for one serving")}</legend>
+        {rows.map((row, index) => (
+          <div key={index} className="flex items-center gap-1.5">
+            <Input
+              aria-label={`${t("Ingredient")} ${index + 1}`}
+              placeholder={t("Ingredient")}
+              className="h-11 min-w-0 flex-[2]"
+              value={row.name}
+              onChange={(event) => setRow(index, { name: event.target.value })}
+            />
+            <Input
+              aria-label={`${t("Amount")} ${index + 1}`}
+              placeholder={t("Amount")}
+              className="h-11 min-w-0 flex-1"
+              value={row.amount}
+              onChange={(event) => setRow(index, { amount: event.target.value })}
+            />
+            <Input
+              aria-label={`${t("Cost")} ${index + 1}`}
+              placeholder={t("Cost")}
+              inputMode="decimal"
+              className="h-11 min-w-0 flex-1 tabular-nums"
+              value={row.cost}
+              onChange={(event) => setRow(index, { cost: event.target.value })}
+            />
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="shrink-0"
+              aria-label={`${t("Remove")} ${row.name || index + 1}`}
+              onClick={() => setRows(rows.filter((_, at) => at !== index))}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setRows([...rows, { name: "", amount: "", cost: "" }])}
+        >
+          <Plus className="size-4" /> {t("Add an ingredient")}
+        </Button>
+      </fieldset>
       <div className="space-y-2">
         <Label htmlFor="food-recipe">{t("Recipe")}</Label>
         <Textarea
           id="food-recipe"
           rows={8}
-          maxLength={8000}
+          maxLength={7000}
           value={shownRecipe}
           placeholder={t("1. …")}
           onChange={(event) => setRecipe(event.target.value)}

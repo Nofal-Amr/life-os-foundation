@@ -16,6 +16,27 @@ export const MEALS = [
 
 export type Meal = (typeof MEALS)[number]["value"];
 
+/**
+ * Ramadan's meals. The log keeps the same four meals as the rest of the year
+ * (`log`) and shows them under these names on Ramadan dates, so older versions
+ * of the app and the database read them as before. The weekly plan uses the
+ * names themselves, which keeps the Ramadan week apart from the usual one.
+ */
+export const RAMADAN_MEALS = [
+  { value: "suhoor", label: "Suhoor", log: "breakfast" },
+  { value: "iftar", label: "Iftar", log: "dinner" },
+  { value: "after_iftar", label: "After iftar", log: "snack" },
+] as const;
+
+/** The meals of the log as they're called on a normal or a Ramadan date. */
+export function mealsOn(ramadan: boolean): { value: Meal; label: string }[] {
+  return MEALS.map((meal) => ({
+    value: meal.value,
+    label:
+      (ramadan ? RAMADAN_MEALS.find((item) => item.log === meal.value)?.label : null) ?? meal.label,
+  }));
+}
+
 export const foodKeys = {
   foods: ["foods"] as const,
   logs: ["food_logs"] as const,
@@ -163,8 +184,9 @@ export function suggestedFoods(
 }
 
 /** The meal that fits the time of day, so logging needs no extra tap. */
-export function mealForTime(date = new Date()): Meal {
+export function mealForTime(date = new Date(), ramadan = false): Meal {
   const hour = date.getHours();
+  if (ramadan) return hour < 6 ? "breakfast" : hour < 20 ? "dinner" : "snack";
   if (hour >= 4 && hour < 11) return "breakfast";
   if (hour >= 11 && hour < 16) return "lunch";
   if (hour >= 17 && hour < 22) return "dinner";

@@ -96,13 +96,26 @@ const DAY_NAMES: Record<string, number> = {
   friday: 5,
   sat: 6,
   saturday: 6,
+  احد: 0,
+  حد: 0,
+  اتنين: 1,
+  اثنين: 1,
+  تلات: 2,
+  ثلاثاء: 2,
+  تلاتاء: 2,
+  اربع: 3,
+  اربعاء: 3,
+  خميس: 4,
+  جمعه: 5,
+  سبت: 6,
 };
 
-/** "Sun, Wed" / "Sunday and Wednesday" → [0, 3]. Unknown words are ignored. */
+/** "Sun, Wed" / "Sunday and Wednesday" / "الأحد والأربعاء" → [0, 3]. Unknown words are ignored. */
 export function parseWeekdays(text: string): number[] {
   const days = new Set<number>();
-  for (const word of text.toLowerCase().split(/[^a-z]+/)) {
-    const day = DAY_NAMES[word];
+  const plain = text.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه");
+  for (const word of plain.split(/[^a-z\u0621-\u064a]+/)) {
+    const day = DAY_NAMES[word] ?? DAY_NAMES[word.replace(/^و?ال/, "")];
     if (day !== undefined) days.add(day);
   }
   return [...days].sort((a, b) => a - b);

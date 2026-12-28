@@ -2774,4 +2774,27 @@ export const AR: Record<string, string> = {
   "A reminder before suhoor ends works in the Life OS Android app.":
     "التذكير قبل انتهاء السحور يعمل في تطبيق Life OS على أندرويد.",
   "Remind me before suhoor ends": "ذكّرني قبل انتهاء السحور",
+  "After iftar": "بعد الإفطار",
+  "Which week": "أي أسبوع",
+  "Ramadan week": "أسبوع رمضان",
+  "Usual week": "الأسبوع العادي",
+  "What did you have for": "ماذا أكلت في",
+  "Usually at": "المعتاد في",
+  "Your foods": "أطعمتك",
+  "?": "؟",
+  "Shopping list": "قائمة المشتريات",
+  Copied: "تم النسخ",
+  "Couldn't copy it here": "تعذر النسخ هنا",
+  "What the whole week needs, from the ingredients on your foods.":
+    "ما يحتاجه الأسبوع كله، من مكونات أطعمتك.",
+  "No ingredients yet. Add them to a food under Foods, Recipe and cost.":
+    "لا توجد مكونات بعد. أضفها لأي طعام من تبويب الأطعمة، الوصفة والتكلفة.",
+  "some ingredients have no cost yet": "بعض المكونات بلا تكلفة بعد",
+  "No ingredients written for": "بلا مكونات مكتوبة",
+  "Copy the list": "انسخ القائمة",
+  "Ingredients for one serving": "مكونات الحصة الواحدة",
+  Ingredient: "المكوّن",
+  Cost: "التكلفة",
+  "Add an ingredient": "أضف مكوّنًا",
+  "That recipe is too long to save": "الوصفة أطول من أن تُحفظ",
 };

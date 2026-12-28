@@ -176,3 +176,11 @@ describe("exercise library search", () => {
     expect(findExercise(list, "Squat")).toBeNull();
   });
 });
+
+describe("Arabic weekdays", () => {
+  it("reads them with or without the article", () => {
+    expect(parseWeekdays("الأحد والأربعاء، الجمعة")).toEqual([0, 3, 5]);
+    expect(parseWeekdays("سبت و خميس")).toEqual([4, 6]);
+    expect(parseWeekdays("كلام تاني")).toEqual([]);
+  });
+});
