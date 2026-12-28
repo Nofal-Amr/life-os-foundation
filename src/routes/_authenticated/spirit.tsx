@@ -7,6 +7,7 @@ import { format } from "@/lib/dates";
 import { toast } from "sonner";
 import { AreaHabits } from "@/components/app/AreaHabits";
 import { AzkarSession } from "@/components/app/AzkarSession";
+import { RamadanTab } from "@/components/app/Ramadan";
 import { QiblaFinder } from "@/components/app/QiblaFinder";
 import { Tasbih } from "@/components/app/Tasbih";
 
@@ -37,8 +38,10 @@ import {
   type PrayerName,
 } from "@/data/spirit";
 import { azkarDone, azkarMoment, dhikrLogsQuery, tasbihOn, type AzkarSet } from "@/data/azkar";
+import { ramadanInSight, ramadanMonth } from "@/data/ramadan";
 import { prayersOn } from "@/data/stats";
 import { prayerCounts } from "@/data/week";
+import { useModules } from "@/hooks/useModules";
 import { usePreferences } from "@/hooks/usePreferences";
 import { todayISO } from "@/lib/date";
 import { getLang, t, useT } from "@/lib/i18n";
@@ -77,6 +80,7 @@ export const Route = createFileRoute("/_authenticated/spirit")({
 
 const SPIRIT_TABS = [
   { value: "prayers", label: "Prayers" },
+  { value: "ramadan", label: "Ramadan" },
   { value: "azkar", label: "Azkar" },
   { value: "tasbih", label: "Tasbih" },
   { value: "qibla", label: "Qibla" },
@@ -119,6 +123,10 @@ function SpiritPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/spirit" });
   const tab: SpiritTab = search.tab ?? "prayers";
+  const { enabled } = useModules();
+  // The Ramadan tab comes with the month: two months before it to two weeks after.
+  const inSight = ramadanInSight(ramadanMonth(todayISO(), enabled), todayISO());
+  const tabs = SPIRIT_TABS.filter((option) => option.value !== "ramadan" || inSight);
   const setTab = (next: SpiritTab) =>
     void navigate({
       search: (old) => {
@@ -199,7 +207,7 @@ function SpiritPage() {
         role="tablist"
         aria-label="Spirit"
       >
-        {SPIRIT_TABS.map((option) => (
+        {tabs.map((option) => (
           <button
             key={option.value}
             type="button"
@@ -207,7 +215,7 @@ function SpiritPage() {
             aria-selected={tab === option.value}
             onClick={() => setTab(option.value)}
             className={
-              "min-h-10 flex-1 rounded-md px-3 text-sm font-medium transition-colors " +
+              "min-h-10 flex-1 rounded-md px-2 text-sm font-medium transition-colors sm:px-3 " +
               (tab === option.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")
             }
           >
@@ -216,7 +224,9 @@ function SpiritPage() {
         ))}
       </div>
 
-      {tab === "azkar" ? (
+      {tab === "ramadan" ? (
+        <RamadanTab />
+      ) : tab === "azkar" ? (
         <AzkarTab times={times} {...(search.time ? { initial: search.time } : {})} />
       ) : tab === "tasbih" ? (
         <TasbihTab />

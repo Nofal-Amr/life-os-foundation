@@ -38,6 +38,7 @@ import {
 } from "@/data/spirit";
 import { azkarDone, dhikrKeys, dhikrLogsQuery, logDhikr } from "@/data/azkar";
 import { buildWidgetPayload } from "@/data/prayerWidget";
+import { ramadanMonth, suhoorReminders } from "@/data/ramadan";
 import { classSessionsQuery, classesOn, coursesQuery, hhmm } from "@/data/study";
 import { tasksQuery } from "@/data/tasks";
 import { useModules } from "@/hooks/useModules";
@@ -90,7 +91,7 @@ function useReminderSettings() {
   const update = (patch: Partial<ReminderSettings>) => {
     const next = { ...readSettings(), ...patch };
     writeSettings(next);
-    if ((patch.enabled || patch.tasksEnabled || patch.water) && !canNotify())
+    if ((patch.enabled || patch.tasksEnabled || patch.water || patch.suhoor) && !canNotify())
       requestNotifications();
   };
   return [settings, update] as const;
@@ -269,6 +270,32 @@ export function useReminderSync() {
           }
         }
       }
+    }
+
+    // Ramadan: before suhoor ends, if it's turned on in the Ramadan tab.
+    if (
+      settings.suhoor > 0 &&
+      modules.includes("spirit") &&
+      config?.latitude != null &&
+      config.longitude != null
+    ) {
+      reminders.push(
+        ...suhoorReminders({
+          month: ramadanMonth(todayISO(), modules),
+          minutes: settings.suhoor,
+          now,
+          timesFor: (day) =>
+            prayerTimesFor(
+              Number(config.latitude),
+              Number(config.longitude),
+              config.calc_method,
+              config.asr_school,
+              day,
+            ),
+          title: t("Suhoor"),
+          body: (fajr) => `${t("Fajr")} ${fmtTime(fajr)}`,
+        }),
+      );
     }
 
     if (settings.tasksEnabled && modules.includes("do")) {
@@ -622,6 +649,44 @@ export function ReminderSettingsCard() {
           <div className="border-t border-border" />
           <WaterControls settings={settings} update={update} />
         </>
+      ) : null}
+    </section>
+  );
+}
+
+/** Ramadan tab: a notification before suhoor ends. */
+export function SuhoorReminderSettings() {
+  const [settings, update] = useReminderSettings();
+  const allowed = useNotificationsAllowed();
+  if (!isAndroidApp()) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {t("A reminder before suhoor ends works in the Life OS Android app.")}
+      </p>
+    );
+  }
+  return (
+    <section className="stat-card space-y-3 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor="suhoor-reminder">{t("Remind me before suhoor ends")}</Label>
+        <select
+          id="suhoor-reminder"
+          className="h-11 rounded-lg border border-border bg-card px-2 text-sm"
+          value={settings.suhoor}
+          onChange={(event) => update({ suhoor: Number(event.target.value) })}
+        >
+          <option value={0}>{t("Off")}</option>
+          {[20, 30, 45, 60, 90].map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {`${minutes} ${t("minutes")}`}
+            </option>
+          ))}
+        </select>
+      </div>
+      {settings.suhoor > 0 && !allowed ? (
+        <Button type="button" size="sm" onClick={requestNotifications}>
+          {t("Allow notifications")}
+        </Button>
       ) : null}
     </section>
   );
