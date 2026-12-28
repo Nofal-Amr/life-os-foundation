@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  currencyConflict,
   eveningOf,
   NEAR_PRAYER_MINUTES,
   parseCapture,
@@ -63,7 +64,7 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
   const accounts = useQuery(accountsQuery());
   const prayerSettings = useQuery(prayerSettingsQuery()).data;
-  const { fmtMoney, fmtDate, fmtSlot } = usePreferences();
+  const { currency, fmtMoney, fmtDate, fmtSlot, isLoading } = usePreferences();
   const [text, setTextState] = useState("");
   const [choices, setChoices] = useState<Choices>(NO_CHOICES);
   const [asked, setAsked] = useState(false);
@@ -118,6 +119,9 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
     };
   });
   const chosen = items.filter((item) => !item.out);
+  const mismatch = (c: Capture) =>
+    c.kind !== "task" && (isLoading || currencyConflict(c.note, account?.currency, currency));
+  const blocked = chosen.some(({ capture }) => mismatch(capture));
   const waiting = chosen.some((item) => item.open);
   const simple = split.length === 1 && !items[0]?.ask;
 
@@ -204,7 +208,7 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
   });
 
   const submit = () => {
-    if (!chosen.length || saving.current) return;
+    if (blocked || !chosen.length || saving.current) return;
     if (waiting) {
       setAsked(true);
       return;
@@ -243,6 +247,15 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
         detail: when.length ? when.join(" · ") : t("Task, no day yet"),
       };
     }
+    if (mismatch(capture))
+      return {
+        icon: TrendingDown,
+        title: [capture.amount, capture.note].join(" "),
+        detail:
+          getLang() === "ar"
+            ? "راجع العملة والحساب في صفحة المال قبل التسجيل."
+            : "Check the currency and account in Money before logging.",
+      };
     const income = capture.kind === "income";
     return {
       icon: income ? TrendingUp : TrendingDown,
@@ -378,7 +391,7 @@ export function CaptureBox({ onDone }: { onDone: () => void }) {
 
       <div className="flex flex-wrap items-center gap-2">
         {items.length ? (
-          <Button type="submit" size="sm" disabled={!chosen.length || save.isPending}>
+          <Button type="submit" size="sm" disabled={blocked || !chosen.length || save.isPending}>
             {simple || chosen.length < 2 ? t("Add") : `${t("Add")} ${chosen.length}`}
             <CornerDownLeft className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />
           </Button>

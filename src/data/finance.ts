@@ -268,6 +268,16 @@ export async function createTransaction(input: TransactionInput): Promise<Transa
   ) as Transaction;
 }
 
+/** Retrying a notification must neither duplicate nor overwrite an edited transaction. */
+export async function recordBankExpense(input: TransactionInput & { id: string }): Promise<void> {
+  const user_id = await currentUserId();
+  unwrap(
+    await writeWithColumnFallback({ ...input, user_id }, (row) =>
+      supabase.from("transactions").upsert(row, { onConflict: "id", ignoreDuplicates: true }),
+    ),
+  );
+}
+
 export async function updateTransaction(
   id: string,
   input: Partial<TransactionInput>,
