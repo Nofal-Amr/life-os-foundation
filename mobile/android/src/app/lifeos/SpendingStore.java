@@ -142,7 +142,7 @@ final class SpendingStore {
                 .put("at", at)
                 .put("status", "new");
             JSONArray next = new JSONArray().put(item);
-            for (int i = 0; i < list.length() && i < 49; i++) next.put(list.get(i));
+            for (int i = 0; i < list.length(); i++) next.put(list.get(i));
             prefs(context).edit().putString(KEY_PENDING, next.toString()).apply();
             notifyAsk(context, item);
         } catch (Exception ignored) {

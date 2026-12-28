@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { accountsQuery, createTransaction, financeKeys } from "@/data/finance";
+import { accountsQuery, recordBankExpense, financeKeys } from "@/data/finance";
 import { usePreferences } from "@/hooks/usePreferences";
 import {
   buildFeatures,
@@ -24,7 +24,8 @@ import {
   type SpendingStatus,
 } from "@/lib/native";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
+import { bankAccount, bankExpense } from "@/data/bankSpend";
+import { getLang, t } from "@/lib/i18n";
 
 /** Per phone: which account spending from notifications goes to. */
 const ACCOUNT_KEY = "spending:account";
@@ -38,26 +39,6 @@ function readAccount(): string | null {
   }
 }
 
-/** The transaction for a spend: money out, on the day it happened. */
-async function logSpend(spend: PendingSpend, accountId: string, currency: string | null) {
-  const foreign = currency && spend.currency && spend.currency !== currency;
-  await createTransaction({
-    account_id: accountId,
-    category_id: null,
-    amount: -Math.abs(spend.amount),
-    kind: "expense",
-    description:
-      [
-        spend.merchant || spend.source || "Card payment",
-        foreign ? `${spend.amount} ${spend.currency}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || null,
-    date: format(new Date(spend.at), "yyyy-MM-dd"),
-    occurred_time: format(new Date(spend.at), "HH:mm"),
-  });
-}
-
 /**
  * Writes spending you said "Log it" to on the notification into Money, when
  * the app opens. Mounted once in the app layout.
@@ -65,22 +46,21 @@ async function logSpend(spend: PendingSpend, accountId: string, currency: string
 export function useSpendingInbox() {
   const queryClient = useQueryClient();
   const accounts = useQuery({ ...accountsQuery(), enabled: spendingInbox.available() });
-  const { currency: prefCurrency } = usePreferences();
+  const { currency: prefCurrency, isLoading } = usePreferences();
   const currency = prefCurrency ?? null;
 
   useEffect(() => {
-    if (!spendingInbox.available() || !accounts.data) return;
+    if (!spendingInbox.available() || !accounts.data || isLoading) return;
     const flush = async () => {
-      const chosen = readAccount();
-      const account =
-        accounts.data.find((item) => item.id === chosen && item.active) ??
-        accounts.data.find((item) => item.active && item.type !== "credit");
+      const account = bankAccount(accounts.data ?? [], readAccount());
       if (!account) return;
       const yes = spendingInbox.pending().filter((spend) => spend.status === "log");
       let logged = 0;
       for (const spend of yes) {
         try {
-          await logSpend(spend, account.id, currency);
+          const row = bankExpense(spend, account, currency);
+          if (!row) continue;
+          await recordBankExpense(row);
           spendingInbox.resolve(spend.id, "done");
           logged += 1;
         } catch {
@@ -88,6 +68,7 @@ export function useSpendingInbox() {
         }
       }
       if (logged) {
+        window.dispatchEvent(new Event("bank-inbox-changed"));
         void queryClient.invalidateQueries({ queryKey: financeKeys.transactions });
         toast.success(
           logged === 1
@@ -102,29 +83,31 @@ export function useSpendingInbox() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [accounts.data, currency, queryClient]);
+  }, [accounts.data, currency, isLoading, queryClient]);
 }
 
 /** Money page: spending picked up but not answered yet. */
 export function SpendingReview() {
   const queryClient = useQueryClient();
   const accounts = useQuery(accountsQuery());
-  const { fmtMoney, currency } = usePreferences();
+  const { fmtMoney, currency, isLoading } = usePreferences();
   const [items, setItems] = useState<PendingSpend[]>([]);
-  const refresh = useCallback(
-    () => setItems(spendingInbox.pending().filter((s) => s.status === "new")),
-    [],
-  );
+  const refresh = useCallback(() => setItems(spendingInbox.pending()), []);
 
   useEffect(() => {
     if (!spendingInbox.available()) return;
     refresh();
     const onVisible = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("bank-inbox-changed", refresh);
+    return () => {
+      window.removeEventListener("bank-inbox-changed", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refresh]);
 
-  if (!items.length) return null;
+  if (!items.length || isLoading || accounts.isLoading) return null;
+  const destination = bankAccount(accounts.data ?? [], readAccount());
 
   async function answer(spend: PendingSpend, yes: boolean) {
     if (!yes) {
@@ -132,16 +115,18 @@ export function SpendingReview() {
       refresh();
       return;
     }
-    const chosen = readAccount();
-    const account =
-      (accounts.data ?? []).find((item) => item.id === chosen && item.active) ??
-      (accounts.data ?? []).find((item) => item.active && item.type !== "credit");
-    if (!account) {
-      toast.error("Add an account in Money first.");
+    const account = bankAccount(accounts.data ?? [], readAccount());
+    const row = bankExpense(spend, account, currency);
+    if (!row) {
+      toast.error(
+        getLang() === "ar"
+          ? "راجع حساب الإشعارات وعملته في الإعدادات."
+          : "Check the notification account and its currency in Settings.",
+      );
       return;
     }
     try {
-      await logSpend(spend, account.id, currency ?? null);
+      await recordBankExpense(row);
       spendingInbox.resolve(spend.id, "done");
       void queryClient.invalidateQueries({ queryKey: financeKeys.transactions });
       toast.success("Logged.");
@@ -161,7 +146,7 @@ export function SpendingReview() {
           <li key={spend.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="min-w-0">
               <span className="font-medium tabular-nums">
-                {spend.currency === (currency ?? spend.currency)
+                {spend.currency === currency
                   ? fmtMoney(spend.amount)
                   : `${spend.amount} ${spend.currency}`}
               </span>
@@ -169,12 +154,28 @@ export function SpendingReview() {
               <span className="block text-xs text-muted-foreground">
                 {spend.source} · {format(new Date(spend.at), "d MMM, HH:mm")}
               </span>
+              <span className="block text-xs">
+                {bankExpense(spend, destination, currency)
+                  ? destination?.id && accounts.data?.find((a) => a.id === destination.id)?.name
+                  : getLang() === "ar"
+                    ? "راجع الحساب والعملة في الإعدادات"
+                    : "Check account and currency in Settings"}
+              </span>
             </span>
             <span className="flex gap-1">
-              <Button size="sm" onClick={() => void answer(spend, true)}>
+              <Button
+                size="sm"
+                disabled={!bankExpense(spend, destination, currency)}
+                onClick={() => void answer(spend, true)}
+              >
                 <Check className="size-4" /> {t("Log it")}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => void answer(spend, false)}>
+              <Button
+                size="sm"
+                disabled={spend.status === "log" && !!bankExpense(spend, destination, currency)}
+                variant="ghost"
+                onClick={() => void answer(spend, false)}
+              >
                 <X className="size-4" /> {t("Not spending")}
               </Button>
             </span>
