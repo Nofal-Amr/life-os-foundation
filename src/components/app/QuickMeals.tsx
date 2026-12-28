@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
-  MEALS,
+  mealsOn,
   createFoodLog,
   dayTotals,
   deleteFoodLog,
@@ -24,6 +24,8 @@ import {
 } from "@/data/food";
 import { FoodSetup } from "@/components/app/FoodSetup";
 import { preferencesQuery, readFoodPrefs } from "@/data/preferences";
+import { isRamadan } from "@/data/ramadan";
+import { useModules } from "@/hooks/useModules";
 import { track } from "@/lib/analytics";
 import { toError } from "@/lib/supabase-helpers";
 import { cn } from "@/lib/utils";
@@ -47,7 +49,13 @@ export function QuickMeals({
   const queryClient = useQueryClient();
   const foods = useQuery(foodsQuery());
   const logs = useQuery(foodLogsQuery());
-  const [meal, setMeal] = useState<Meal>(() => mealForTime());
+  const [picked, setMeal] = useState<Meal | null>(null);
+  const { enabled } = useModules();
+  const ramadan = isRamadan(date, enabled);
+  const meals = mealsOn(ramadan);
+  const [suggestedMeal] = useState(() => [mealForTime(), mealForTime(new Date(), true)] as const);
+  const meal = picked ?? suggestedMeal[ramadan ? 1 : 0];
+  const mealName = t(meals.find((item) => item.value === meal)!.label).toLowerCase();
   const [text, setText] = useState("");
   const [calories, setCalories] = useState("");
 
@@ -99,7 +107,7 @@ export function QuickMeals({
     },
     onSuccess: (saved, input) => {
       track("meal_logged", { library: !!input.food_id });
-      toast(`${input.name ?? "Food"} added to ${meal}`, {
+      toast(`${input.name ?? "Food"} added to ${mealName}`, {
         action: { label: "Undo", onClick: () => remove.mutate(saved.id) },
       });
     },
@@ -154,21 +162,25 @@ export function QuickMeals({
     <div className="space-y-4">
       {/* Which meal: preselected from the time of day. */}
       <div className="flex gap-1 rounded-xl bg-secondary p-1" role="radiogroup" aria-label="Meal">
-        {MEALS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={meal === option.value}
-            onClick={() => setMeal(option.value)}
-            className={cn(
-              "flex-1 rounded-lg py-2 text-xs font-medium transition-colors",
-              meal === option.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
-            )}
-          >
-            {t(option.label)}
-          </button>
-        ))}
+        {meals
+          .filter((option) => !ramadan || option.value !== "lunch")
+          .map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={meal === option.value}
+              onClick={() => setMeal(option.value)}
+              className={cn(
+                "flex-1 rounded-lg py-2 text-xs font-medium transition-colors",
+                meal === option.value
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground",
+              )}
+            >
+              {t(option.label)}
+            </button>
+          ))}
       </div>
 
       {/* Type anything; Enter logs it. */}
@@ -182,7 +194,7 @@ export function QuickMeals({
         <input
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder={`What did you have for ${meal}?`}
+          placeholder={`${t("What did you have for")} ${mealName}${t("?")}`}
           aria-label="Food"
           enterKeyHint="done"
           className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -211,7 +223,7 @@ export function QuickMeals({
       {/* Matches while typing, else your usual foods: one tap each. */}
       {!matches.length && (suggestions.length || oneOffs.length) ? (
         <p className="-mb-2 text-xs text-muted-foreground">
-          {chosenFoods.length || usualAtMeal ? `Usually at ${meal}` : "Your foods"}
+          {chosenFoods.length || usualAtMeal ? `${t("Usually at")} ${mealName}` : t("Your foods")}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-1.5">
@@ -262,34 +274,36 @@ export function QuickMeals({
       {/* Today, by meal. */}
       {!showDay ? null : today.length ? (
         <div className="space-y-2">
-          {MEALS.filter((option) =>
-            today.some((log) => (log.meal ?? "snack") === option.value),
-          ).map((option) => (
-            <div key={option.value} className="flex flex-wrap items-center gap-1.5">
-              <span className="w-20 text-xs text-muted-foreground">{t(option.label)}</span>
-              {today
-                .filter((log) => (log.meal ?? "snack") === option.value)
-                .map((log) => (
-                  <span
-                    key={log.id}
-                    className="inline-flex items-center gap-1 rounded-full bg-secondary py-1 pl-3 pr-1 text-sm"
-                  >
-                    {log.name ?? "Food"}
-                    {Number(log.servings) !== 1 ? (
-                      <span className="text-xs text-muted-foreground">×{Number(log.servings)}</span>
-                    ) : null}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${log.name ?? "food"}`}
-                      onClick={() => remove.mutate(log.id)}
-                      className="rounded-full p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+          {meals
+            .filter((option) => today.some((log) => (log.meal ?? "snack") === option.value))
+            .map((option) => (
+              <div key={option.value} className="flex flex-wrap items-center gap-1.5">
+                <span className="w-20 text-xs text-muted-foreground">{t(option.label)}</span>
+                {today
+                  .filter((log) => (log.meal ?? "snack") === option.value)
+                  .map((log) => (
+                    <span
+                      key={log.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-secondary py-1 pl-3 pr-1 text-sm"
                     >
-                      <X className="size-3" />
-                    </button>
-                  </span>
-                ))}
-            </div>
-          ))}
+                      {log.name ?? "Food"}
+                      {Number(log.servings) !== 1 ? (
+                        <span className="text-xs text-muted-foreground">
+                          ×{Number(log.servings)}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${log.name ?? "food"}`}
+                        onClick={() => remove.mutate(log.id)}
+                        className="rounded-full p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            ))}
           {totals.calories > 0 ? (
             <p className="text-xs tabular-nums text-muted-foreground">
               {Math.round(totals.calories).toLocaleString()} kcal

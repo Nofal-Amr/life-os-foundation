@@ -56,10 +56,13 @@ it needs a one-time update.
 
 ## Building the phone apps
 
-**Without a computer:** GitHub builds the standard app on every change to `main` and puts it on
+**Without a computer:** GitHub builds the standard and Full apps on every change to `main` and puts them on
 [one download page](https://github.com/Nofal-Amr/life-os-foundation/releases/tag/android-latest).
 Open `life-os-debug.apk` there on the phone. To let new builds install over the old one, add your
 computer's `~/.android/debug.keystore`, in base64, as the repository secret `ANDROID_DEBUG_KEYSTORE`.
+It is the right key if `keytool -list -v -keystore debug.keystore -storepass android` shows a SHA-256
+starting `23:5C:1D:B2`, the one on the 8 October builds. Until then **don't uninstall the Full app to
+update it**: the Life Connect message log lives only on the phone. The Full app still needs `adb`.
 
 ```sh
 bun run build:android        # mobile/android/build/life-os-debug.apk  (installs from a file)

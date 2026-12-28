@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
-import type { Food } from "./food";
+import { mealForTime, mealsOn, type Food } from "./food";
 import {
+  logMealOf,
   parseFoodMarkdown,
   parsePlanFood,
   planFor,
+  planOf,
   planRowsFrom,
   planTotals,
   type MealPlanItem,
@@ -130,5 +132,57 @@ Price: 60 EGP
     expect(parsePlanFood("Rice ×1.5")).toEqual({ food: "Rice", servings: 1.5 });
     expect(parsePlanFood("Rice (2)")).toEqual({ food: "Rice", servings: 2 });
     expect(parsePlanFood("  ")).toBeNull();
+  });
+});
+
+describe("the Ramadan week", () => {
+  it("is planned apart from the usual one", () => {
+    const plan = ["breakfast", "iftar", "snack", "suhoor", "after_iftar"].map((meal) =>
+      item({ meal }),
+    );
+    expect(planOf(plan, "usual").map((row) => row.meal)).toEqual(["breakfast", "snack"]);
+    expect(planFor(planOf(plan, "ramadan"), 0).map((row) => row.meal)).toEqual([
+      "suhoor",
+      "iftar",
+      "after_iftar",
+    ]);
+  });
+
+  it("logs under the meals the database already knows", () => {
+    expect(["suhoor", "iftar", "after_iftar", "lunch"].map(logMealOf)).toEqual([
+      "breakfast",
+      "dinner",
+      "snack",
+      "lunch",
+    ]);
+    expect(mealsOn(true).map((meal) => `${meal.value}: ${meal.label}`)).toEqual([
+      "breakfast: Suhoor",
+      "lunch: Lunch",
+      "dinner: Iftar",
+      "snack: After iftar",
+    ]);
+    expect(mealsOn(false).map((meal) => meal.label)).toEqual([
+      "Breakfast",
+      "Lunch",
+      "Dinner",
+      "Snack",
+    ]);
+  });
+
+  it("offers the meal of the hour", () => {
+    const at = (hour: number) => mealForTime(new Date(2027, 1, 10, hour), true);
+    expect([3, 18, 21].map(at)).toEqual(["breakfast", "dinner", "snack"]);
+  });
+
+  it("reads فطار under a Ramadan heading as iftar", () => {
+    const { plan } = parseFoodMarkdown(
+      "# خطة\n## الأحد\n- فطار: فول\n\n# رمضان\n- سحور: زبادي\n- فطار: فراخ x2\n## Sun\n- سناك: قطايف",
+    );
+    expect(plan.map((line) => [line.meal, line.food, line.weekdays.length])).toEqual([
+      ["breakfast", "فول", 1],
+      ["suhoor", "زبادي", 7],
+      ["iftar", "فراخ", 7],
+      ["after_iftar", "قطايف", 1],
+    ]);
   });
 });

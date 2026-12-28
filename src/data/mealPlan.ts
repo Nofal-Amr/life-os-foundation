@@ -10,8 +10,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { unwrap } from "@/lib/supabase-helpers";
 
-import { MEALS, type Food, type FoodInput, type Meal } from "./food";
+import { MEALS, RAMADAN_MEALS, type Food, type FoodInput, type Meal } from "./food";
 import { parseWeekdays } from "./gymRoutines";
+import { ingredientsCost, readRecipe } from "./ingredients";
 import { isMissingTable } from "./relationshipsApi";
 
 export type MealPlanItem = {
@@ -32,7 +33,24 @@ export type MealPlanInput = Pick<MealPlanItem, "weekday" | "meal" | "food_id" | 
 
 /* ------------------------------------------------------------ the week */
 
-export const MEAL_ORDER: string[] = MEALS.map((meal) => meal.value);
+export const MEAL_ORDER: string[] = [...MEALS, ...RAMADAN_MEALS].map((meal) => meal.value);
+
+/** The usual week, or the one you follow in Ramadan. Each is planned on its own. */
+export type PlanWeek = "usual" | "ramadan";
+export type PlanMeal = Meal | (typeof RAMADAN_MEALS)[number]["value"];
+
+export const planMeals = (week: PlanWeek): readonly { value: PlanMeal; label: string }[] =>
+  week === "ramadan" ? RAMADAN_MEALS : MEALS;
+
+/** Only the items of one week. */
+export function planOf(items: MealPlanItem[], week: PlanWeek): MealPlanItem[] {
+  const ramadan = (meal: string) => RAMADAN_MEALS.some((item) => item.value === meal);
+  return items.filter((item) => ramadan(item.meal) === (week === "ramadan"));
+}
+
+/** The meal a planned item is logged under. */
+export const logMealOf = (meal: string): string =>
+  RAMADAN_MEALS.find((item) => item.value === meal)?.log ?? meal;
 
 /** A day's planned items, in meal order, then as added. */
 export function planFor(items: MealPlanItem[], weekday: number): MealPlanItem[] {
@@ -112,13 +130,40 @@ const MEAL_WORDS: Record<string, Meal> = {
   سناك: "snack",
 };
 
-/** "Breakfast" / "غداء" → the meal, or null. */
-export function mealFromWord(word: string): Meal | null {
-  return MEAL_WORDS[word.trim().toLowerCase()] ?? null;
+const RAMADAN_WORDS: Record<string, PlanMeal> = {
+  suhoor: "suhoor",
+  sahoor: "suhoor",
+  سحور: "suhoor",
+  السحور: "suhoor",
+  iftar: "iftar",
+  "after iftar": "after_iftar",
+  "بعد الفطار": "after_iftar",
+  "بعد الإفطار": "after_iftar",
+};
+/** Under a Ramadan heading "فطار" is iftar, not breakfast. */
+const IN_RAMADAN: Partial<Record<Meal, PlanMeal>> = {
+  breakfast: "iftar",
+  dinner: "iftar",
+  snack: "after_iftar",
+};
+
+/** "Breakfast" / "غداء" / "سحور" → the meal, or null. */
+export function mealFromWord(word: string, ramadan = false): PlanMeal | null {
+  const key = word.trim().toLowerCase();
+  const own = RAMADAN_WORDS[key];
+  if (own) return own;
+  const meal = MEAL_WORDS[key];
+  if (!meal) return null;
+  return ramadan ? (IN_RAMADAN[meal] ?? null) : meal;
 }
 
 export type ImportedFood = FoodInput & { recipe: string | null; cost: number | null };
-export type ImportedPlanLine = { weekdays: number[]; meal: Meal; food: string; servings: number };
+export type ImportedPlanLine = {
+  weekdays: number[];
+  meal: PlanMeal;
+  food: string;
+  servings: number;
+};
 export type FoodImport = { foods: ImportedFood[]; plan: ImportedPlanLine[] };
 
 const EVERY_DAY = /\b(every ?day|daily|all week)\b|كل يوم/i;
@@ -148,6 +193,8 @@ export function parsePlanFood(text: string): { food: string; servings: number } 
  *   Serving: 1 bowl
  *   Calories: 350 · Protein: 15 · Carbs: 50 · Fat: 8
  *   Cost: 25
+ *   Ingredients:
+ *   - Oats | 50 g | 8
  *   Recipe:
  *   1. Warm the milk ...
  *
@@ -157,13 +204,14 @@ export function parsePlanFood(text: string): { food: string; servings: number } 
  *   - Lunch: Chicken breast x2, Rice
  *
  * Under "# Plan" (or Menu / Week), a "##" heading names the days ("Every
- * day" works) and each line is "Meal: food, food x2". Anything else is
- * ignored.
+ * day" works) and each line is "Meal: food, food x2". Under "# Ramadan" the
+ * meals are suhoor, iftar and after iftar. Anything else is ignored.
  */
 export function parseFoodMarkdown(markdown: string): FoodImport {
   const foods: ImportedFood[] = [];
   const plan: ImportedPlanLine[] = [];
   let section: "foods" | "plan" = "foods";
+  let ramadan = false;
   let food: ImportedFood | null = null;
   let recipe: string[] | null = null;
   let days: number[] = [];
@@ -171,6 +219,7 @@ export function parseFoodMarkdown(markdown: string): FoodImport {
   const finishFood = () => {
     if (food) {
       if (recipe) food.recipe = recipe.join("\n").trim().slice(0, 8000) || null;
+      food.cost ??= ingredientsCost(readRecipe(food.recipe).ingredients);
       if (food.name) foods.push(food);
     }
     food = null;
@@ -182,7 +231,10 @@ export function parseFoodMarkdown(markdown: string): FoodImport {
     const top = /^#\s+(.+)$/.exec(line);
     if (top) {
       finishFood();
-      section = /plan|menu|week|خطة|منيو|أسبوع/i.test(top[1]!) ? "plan" : "foods";
+      ramadan = /ramadan|رمضان/i.test(top[1]!);
+      section = ramadan || /plan|menu|week|خطة|منيو|أسبوع/i.test(top[1]!) ? "plan" : "foods";
+      // "# Ramadan" can go straight to its meals: they're for every day until a "##" says which.
+      days = ramadan ? ALL_DAYS : [];
       continue;
     }
     const sub = /^#{2,3}\s+(.+)$/.exec(line);
@@ -210,7 +262,7 @@ export function parseFoodMarkdown(markdown: string): FoodImport {
     if (section === "plan") {
       const entry = /^\s*(?:[-*+]|\d+[.)])?\s*([^:]+):\s*(.+)$/.exec(line);
       if (!entry || !days.length) continue;
-      const meal = mealFromWord(entry[1]!);
+      const meal = mealFromWord(entry[1]!, ramadan);
       if (!meal) continue;
       for (const part of entry[2]!.split(/[,،+]/)) {
         const item = parsePlanFood(part);
@@ -221,12 +273,18 @@ export function parseFoodMarkdown(markdown: string): FoodImport {
 
     if (!food) continue;
     const current: ImportedFood = food;
-    if (recipe) {
+    const isMethod = /^\s*recipe\s*:/i.test(line) || /^\s*(الطريقة|الوصفة)\s*:/.test(line);
+    // "Ingredients:" opens the recipe text; "Recipe:" after it only separates the steps.
+    if (!recipe && /^\s*(ingredients|المكونات|المقادير)\s*:\s*$/i.test(line)) {
+      recipe = ["Ingredients:"];
+      continue;
+    }
+    if (recipe && !(isMethod && recipe[0] === "Ingredients:" && !recipe.includes(""))) {
       recipe.push(line);
       continue;
     }
-    if (/^\s*recipe\s*:/i.test(line) || /^\s*(الطريقة|الوصفة)\s*:/.test(line)) {
-      recipe = [];
+    if (isMethod) {
+      recipe = recipe ? [...recipe, ""] : [];
       const rest = line.split(":").slice(1).join(":").trim();
       if (rest) recipe.push(rest);
       continue;

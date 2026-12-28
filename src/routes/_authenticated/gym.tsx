@@ -442,7 +442,9 @@ function PlanTab({
               ))}
             </ul>
             {routine.note ? (
-              <p className="mt-2 text-xs text-muted-foreground">{routine.note}</p>
+              <p className="mt-2 whitespace-pre-line text-xs text-muted-foreground">
+                {routine.note}
+              </p>
             ) : null}
           </li>
         ))}
